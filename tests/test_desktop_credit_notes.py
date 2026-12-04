@@ -286,7 +286,7 @@ def test_the_reason_is_at_most_500_characters_and_must_be_printable(issued):
 
 def test_a_new_profile_does_not_keep_the_form_of_another(pwin):
     win = pwin
-    assert services.save_settings({"name": "Test PFA", "cui": "RO14399840", "address": "Str. Științei 1, Iași"}).ok
+    assert services.save_settings({"name": "Test PFA", "cui": "RO35792469", "address": "Str. Științei 1, Iași"}).ok
     client, product, series = ready(win)
     out = services.generate_invoice({"series_id": series, "client_id": client, "date": TODAY_ISO,
                                      "lines": [{"product_id": product}]})

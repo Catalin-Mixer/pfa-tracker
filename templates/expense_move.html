@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Move to assets – PFA tax tracker{% endblock %}
+{% block content %}
+{% set e = move.expense %}{% set cl = move.classes %}
+<div class="page-head"><h2>Move an expense to Assets</h2></div>
+
+<div class="box small" id="moved-expense">
+  <b>{{ e.description }}</b> · {{ e.date }} · {{ e.amount|money }} {{ e.currency }}{% if e.currency != 'RON' %} = {{ e.amount_ron|money }} RON{% endif %}
+  · deductible share {{ e.share }}{% if e.category %} · category {{ e.category }}{% endif %}{% if e.attachment %} · with a proof{% endif %}
+  <div class="muted" style="margin-top:4px">As an expense, {{ e.deductible|money }} RON of it is deducted in {{ move.year }}. As a fixed asset it is deducted by depreciation over its useful life instead, starting the month after it is put into use. It keeps its date, amount, exchange rate and proof.</div>
+</div>
+
+{% if cl.error %}
+<div class="msg err" style="margin-top:14px">It cannot be moved: {{ cl.error }}.</div>
+<p><a class="button secondary" href="/expenses">Back to Expenses</a></p>
+{% elif not move.movable %}
+<div class="msg err" style="margin-top:14px">It cannot be moved: {{ e.amount_ron|money }} RON is not above the fixed-asset threshold of {{ cl.threshold|money }} RON for {{ move.year }}, so it is not a fixed asset and stays an expense.</div>
+<p><a class="button secondary" href="/expenses">Back to Expenses</a></p>
+{% else %}
+
+{% if question %}
+<div class="box" id="move-question" style="margin-top:14px">
+  <h3>Move it?</h3>
+  <p>{{ question }}</p>
+  <form method="post" action="/expenses/{{ e.id }}/move" class="inline-form">
+    {% for k in ("description", "asset_class", "in_use_date", "useful_life_years", "deductible_share") %}<input type="hidden" name="{{ k }}" value="{{ form[k] or '' }}">{% endfor %}
+    <input type="hidden" name="action" value="confirm">
+    <button type="submit" name="confirmed" value="1">Yes, move it to Assets</button>
+  </form>
+  <a class="button secondary" href="/expenses">No, leave it in Expenses</a>
+  <div class="small muted" style="margin-top:6px">Or change the details below and look again.</div>
+</div>
+{% endif %}
+
+<form class="box" method="post" action="/expenses/{{ e.id }}/move" style="margin-top:14px" id="move-form">
+  <h3>As a fixed asset</h3>
+  <div class="row wrap">
+    <div style="flex:2 1 220px"><label for="mv-desc">Description</label><input id="mv-desc" name="description" value="{{ form.description or '' }}" required></div>
+    <div style="flex:1 1 240px"><label for="mv-class">Class</label>
+      <select id="mv-class" name="asset_class" required>
+        <option value="" {{ 'selected' if not form.asset_class }}>Choose…</option>
+        {% for c in cl.classes %}<option value="{{ c.key }}" data-min="{{ c.min_years }}" data-max="{{ c.max_years }}" {{ 'selected' if form.asset_class == c.key }}>{{ c.label }}{% if c.code %} ({{ c.code }}){% endif %} · {{ c.min_years }}–{{ c.max_years }} years</option>{% endfor %}
+      </select></div>
+    <div style="flex:0 0 170px"><label for="mv-in-use">Put into use on</label><input id="mv-in-use" type="date" name="in_use_date" value="{{ form.in_use_date or '' }}" min="{{ e.date }}" max="{{ today }}" required></div>
+    <div style="flex:0 0 130px"><label for="mv-life">Useful life (years)</label><input id="mv-life" type="number" name="useful_life_years" value="{{ form.useful_life_years or '' }}" placeholder="shortest" min="1" step="1"></div>
+    <div style="flex:0 0 130px"><label for="mv-share">Deductible share</label><input id="mv-share" name="deductible_share" value="{{ form.deductible_share or '' }}" placeholder="100" inputmode="decimal"></div>
+  </div>
+  <input type="hidden" name="action" value="ask">
+  <div style="margin-top:10px"><button type="submit">{{ 'Show again what will change' if question else 'Show what will change' }}</button> <a class="button secondary" href="/expenses">Cancel</a></div>
+  <div class="small muted" style="margin-top:6px">Nothing is changed until you confirm. The useful life is chosen in whole years within the class's range; left empty, the shortest. Threshold for {{ move.year }}: more than {{ cl.threshold|money }} RON{% if cl.source != move.year %} (the {{ cl.source }} values){% endif %}{% if not cl.checked %} <span class="warn">— not yet checked against an official source</span>{% endif %}.</div>
+</form>
+<script>
+  // choosing a class fills in the shortest useful life of its range
+  document.getElementById("mv-class").addEventListener("change", function () {
+    var o = this.options[this.selectedIndex], life = document.getElementById("mv-life");
+    if (o.dataset.min) { life.min = o.dataset.min; life.max = o.dataset.max; life.value = o.dataset.min; }
+  });
+</script>
+{% endif %}
+{% endblock %}

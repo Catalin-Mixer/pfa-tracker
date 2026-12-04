@@ -9,8 +9,8 @@
 
 <div class="cards">
   <div class="card"><div class="lbl">Gross income</div><div class="val">{{ current.income|money }}</div><div class="sub">RON · {{ current.n_invoices }} invoice(s) · <a href="/income">details</a></div></div>
-  <div class="card"><div class="lbl">Deductible expenses</div><div class="val">{{ current.expenses|money }}</div><div class="sub">RON · {{ current.n_expenses }} expense(s) · <a href="/expenses">details</a></div></div>
-  <div class="card"><div class="lbl">Net income</div><div class="val">{{ current.net|money }}</div><div class="sub">RON · income − expenses</div></div>
+  <div class="card"><div class="lbl">Total deducted</div><div class="val">{{ current.expenses|money }}</div><div class="sub">RON · expenses {{ current.expenses_deductible|money }} + depreciation {{ current.depreciation|money }} · <a href="/expenses">expenses</a> · <a href="/assets">assets</a></div></div>
+  <div class="card"><div class="lbl">Net income</div><div class="val">{{ current.net|money }}</div><div class="sub">RON · income − total deducted</div></div>
   <div class="card accent"><div class="lbl">Total to pay</div><div class="val">{{ current.total_due|money }}</div><div class="sub">RON · CAS + CASS + income tax (estimate)</div></div>
 </div>
 
@@ -18,8 +18,12 @@
 <div class="grid-side">
   <table>
     <thead><tr><th></th><th class="n">Amount</th><th class="n">To pay</th></tr></thead>
+    <tbody id="deductions">
+      {% for line in deductions %}<tr><td>{{ line.label }}{% if line.note %}<div class="small muted">{{ line.note }}</div>{% endif %}</td><td class="n">{{ line.amount }}</td><td></td></tr>
+      {% endfor %}
+    </tbody>
     <tbody>
-      <tr><td>Net income</td><td class="n">{{ current.net|money }}</td><td></td></tr>
+      <tr><td>Net income<div class="small muted">gross income − total deducted</div></td><td class="n">{{ current.net|money }}</td><td></td></tr>
       {% if s %}
       <tr><td>CAS – pension, {{ s.cas_rate|pct }} of the base<div class="small muted">{{ current.cas_note }}</div></td><td class="n muted">base {{ current.cas_base|money }}</td><td class="n">{{ current.cas|money }}</td></tr>
       <tr><td>CASS – health, {{ s.cass_rate|pct }} of the base<div class="small muted">{{ current.cass_note }}</div></td><td class="n muted">base {{ current.cass_base|money }}</td><td class="n">{{ current.cass|money }}</td></tr>
@@ -53,14 +57,14 @@
 <h3>All years</h3>
 {% if summaries %}
 <div class="table-wrap"><table>
-  <thead><tr><th>Year</th><th class="n">Income</th><th class="n">Expenses</th><th class="n">Net income</th><th class="n">CAS</th><th class="n">CASS</th><th class="n">Taxable</th><th class="n">Income tax</th><th class="n">Total to pay</th></tr></thead>
+  <thead><tr><th>Year</th><th class="n">Income</th><th class="n">Deductible expenses</th><th class="n">Depreciation</th><th class="n">Net income</th><th class="n">CAS</th><th class="n">CASS</th><th class="n">Taxable</th><th class="n">Income tax</th><th class="n">Total to pay</th></tr></thead>
   <tbody>
   {% for y in summaries %}
-    <tr class="{{ 'on' if y.year == year }}"><td><form method="post" action="/year" class="inline-form"><input type="hidden" name="page" value="overview"><button type="submit" name="year" value="{{ y.year }}" class="link-button">{{ y.year }}</button></form>{% if y.settings and y.settings.has_salary %} <span class="small muted">(salaried)</span>{% endif %}</td><td class="n">{{ y.income|money }}</td><td class="n">{{ y.expenses|money }}</td><td class="n">{{ y.net|money }}</td><td class="n">{{ y.cas|money }}</td><td class="n">{{ y.cass|money }}</td><td class="n">{{ y.taxable|money }}</td><td class="n">{{ y.tax|money }}</td><td class="n"><b>{{ y.total_due|money }}</b></td></tr>
+    <tr class="{{ 'on' if y.year == year }}"><td><form method="post" action="/year" class="inline-form"><input type="hidden" name="page" value="overview"><button type="submit" name="year" value="{{ y.year }}" class="link-button">{{ y.year }}</button></form>{% if y.settings and y.settings.has_salary %} <span class="small muted">(salaried)</span>{% endif %}</td><td class="n">{{ y.income|money }}</td><td class="n">{{ y.expenses_deductible|money }}</td><td class="n">{{ y.depreciation|money }}</td><td class="n">{{ y.net|money }}</td><td class="n">{{ y.cas|money }}</td><td class="n">{{ y.cass|money }}</td><td class="n">{{ y.taxable|money }}</td><td class="n">{{ y.tax|money }}</td><td class="n"><b>{{ y.total_due|money }}</b></td></tr>
   {% endfor %}
   </tbody>
 </table></div>
 {% else %}
-<div class="empty">No data yet. Import invoices on the <a href="/income">Income</a> tab and add expenses on the <a href="/expenses">Expenses</a> tab.</div>
+<div class="empty">No data yet. Import invoices on the <a href="/income">Income</a> tab, add expenses on the <a href="/expenses">Expenses</a> tab and fixed assets on the <a href="/assets">Assets</a> tab.</div>
 {% endif %}
 {% endblock %}

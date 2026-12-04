@@ -154,8 +154,8 @@ def test_all_years_summary_matches_the_database(client):
 
 
 @pytest.mark.parametrize("cui, ok", [
-    ("RO14399840", True), ("14399840", True), ("ro 14399840", True), ("14399841", False), ("RO", False),
-    ("", False), ("1", False), ("12345678901", False), ("abc", False), ("14399840; DROP TABLE", False),
+    ("RO35792469", True), ("35792469", True), ("ro 35792469", True), ("35792460", False), ("RO", False),
+    ("", False), ("1", False), ("12345678901", False), ("abc", False), ("35792469; DROP TABLE", False),
 ])
 def test_cui_check_digit(cui, ok):
     assert settings.cui_valid(cui) is ok

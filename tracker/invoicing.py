@@ -147,7 +147,7 @@ def clean_tax_id(text: str, country: str) -> str:
 
 
 def tax_key(tax_id: str, country: str) -> str:
-    """What makes two clients the same firm: RO14399840 and 14399840 are one Romanian firm."""
+    """What makes two clients the same firm: RO35792469 and 35792469 are one Romanian firm."""
     return f"{country}:{tax_id.removeprefix('RO') if country == 'RO' else tax_id}"
 
 

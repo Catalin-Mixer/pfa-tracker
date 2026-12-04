@@ -5,14 +5,15 @@ from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QComboBox, QHBoxLayout, QLabel, QMainWindow, QTabWidget, QVBoxLayout, QWidget
 
 from .. import services
-from .common import Dialogs, apply_palette, label, set_kind
+from .assets_tab import AssetsTab
+from .common import Dialogs, apply_palette, label, set_kind, small_button
 from .expenses import ExpensesTab
 from .income import IncomeTab
 from .invoicing_tab import InvoicingTab
 from .overview import OverviewTab
 from .settings_tab import SettingsTab
 
-TABS = ("Overview", "Income", "Expenses", "Invoicing", "Settings")
+TABS = ("Overview", "Income", "Expenses", "Assets", "Invoicing", "Settings")
 
 
 class MainWindow(QMainWindow):
@@ -51,11 +52,26 @@ class MainWindow(QMainWindow):
         self.message = label("", "message")
         self.message.setVisible(False)
         box.addWidget(self.message)
+        # a hint that stops nothing (an expense above the fixed-asset threshold), shown once like a message
+        self.hint = QWidget()
+        self.hint.setObjectName("hint")
+        hint_row = QHBoxLayout(self.hint)
+        hint_row.setContentsMargins(0, 0, 0, 0)
+        self.hint_text = label("", "hint")
+        self.hint_button = small_button("Move to assets")
+        self.hint_button.clicked.connect(self.move_hinted)
+        hint_row.addWidget(self.hint_text, 1)
+        hint_row.addWidget(self.hint_button)
+        self.hint_expense: int | None = None
+        self.hint.setVisible(False)
+        box.addWidget(self.hint)
 
         self.tabs = QTabWidget()
         self.overview, self.income, self.expenses = OverviewTab(self), IncomeTab(self), ExpensesTab(self)
+        self.assets = AssetsTab(self)
         self.invoicing, self.settings = InvoicingTab(self), SettingsTab(self)
-        for title, tab in zip(TABS, (self.overview, self.income, self.expenses, self.invoicing, self.settings)):
+        for title, tab in zip(TABS, (self.overview, self.income, self.expenses, self.assets, self.invoicing,
+                                     self.settings)):
             self.tabs.addTab(tab, title)
         self.tabs.currentChanged.connect(self.tab_changed)
         box.addWidget(self.tabs, 1)
@@ -136,6 +152,8 @@ class MainWindow(QMainWindow):
             self.income.reset_form()               # nothing typed for one firm is added to another
             self.income.import_result.setVisible(False)
             self.expenses.end_edit()               # nor is an entry of one firm edited in another
+            self.expenses.mover.end()              # or moved to its assets
+            self.assets.end_edit()
             self.invoicing.reset_forms()           # nor a client, product or invoice of one firm used in another
         self.show_outcome(outcome)
         self.refresh(keep_settings_form=not (outcome.ok and reset))
@@ -156,10 +174,25 @@ class MainWindow(QMainWindow):
         set_kind(self.message, "error" if outcome.error else "message")
         self.message.setText(text)
         self.message.setVisible(True)
+        self.show_hint(outcome.extra.get("asset_hint"), outcome.extra.get("id"))
+
+    def show_hint(self, text: str | None, expense_id: int | None = None) -> None:
+        """The note under the message (an expense above the fixed-asset threshold), with Move to assets."""
+        self.hint_text.setText(text or "")
+        self.hint_expense = expense_id if text else None
+        self.hint_button.setVisible(self.hint_expense is not None)
+        self.hint.setVisible(bool(text))
+
+    def move_hinted(self) -> None:
+        expense_id = self.hint_expense
+        self.tabs.setCurrentWidget(self.expenses)
+        if expense_id is not None:
+            self.expenses.mover.start(expense_id)
 
     def clear_message(self) -> None:
         self.message.setVisible(False)
         self.message.setText("")
+        self.show_hint(None)
 
     def after_action(self, outcome: services.Outcome, keep_message: bool = False) -> None:
         """After an add/delete/save/restore: show its message and move to the year it concerns."""

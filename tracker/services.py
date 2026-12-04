@@ -5,10 +5,12 @@ Each operation returns plain data or an Outcome, so both show the same results a
 """
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from decimal import Decimal
 from pathlib import Path
 
-from . import attachments, backup, caen, config, db, invoicing, profiles, settings, taxes, theme
+from . import assets, attachments, backup, caen, config, db, deductible, invoicing, profiles, settings, taxes, theme
 from .config import CAEN_PATH, DB_PATH, SETTINGS_PATH
+from .formatting import money
 from .invoices import add_invoice as store_invoice
 from .invoices import build_invoice, import_invoices
 from .parsing import canonical, decode, parse_amount, parse_date
@@ -180,10 +182,53 @@ def year_view(wanted: str | None) -> dict:
     year = resolve_year(wanted, summaries)
     current = next((s for s in summaries if s["year"] == year), None) or taxes.year_summary(year)
     invoices = db.list_year("invoices", year)
+    expenses = db.list_year("expenses", year)
     return {"year": year, "years": available_years(summaries), "summaries": summaries, "current": current,
-            "invoices": invoices, "expenses": db.list_year("expenses", year),
+            "invoices": invoices, "expenses": expenses, "expense_info": expense_info(expenses, year),
+            "deductions": deduction_lines(current),
+            "share_presets": share_presets(year),
             # what the question before deleting each invoice adds (see delete_warning)
             "delete_notes": {r["id"]: delete_warning(r["id"]) for r in invoices if invoicing.is_generated(r)}}
+
+
+def expense_info(rows, year: str) -> dict:
+    """What the Expenses list adds to each expense of a year, by id: "deductible" (its deductible part in RON),
+    "share" ("50%") and "movable" (above the year's fixed-asset threshold, so Move to assets is offered)."""
+    values, _src, _err = settings.asset_settings(year)
+    threshold = values["threshold"] if values else None
+    return {r["id"]: {"deductible": deductible.deductible_part(r["amount_ron"], r["deductible_share"]),
+                      "share": deductible.display(r["deductible_share"]),
+                      "movable": threshold is not None and Decimal(r["amount_ron"]) > threshold} for r in rows}
+
+
+def share_presets(year: str) -> dict:
+    """The deductible-share presets of a year for the expense form: {"presets": [{"category", "share" (as it is
+    typed, "50"), "display" ("50%")}], "error"}. An expense in one of these categories starts with that share."""
+    found, _src, err = settings.share_presets(year)
+    return {"presets": [{"category": name, "share": canonical(pct).replace(".", ","), "display":
+                         deductible.display(canonical(pct))} for name, pct in found.items()], "error": err}
+
+
+NO_PRESETS = "none (every expense 100%)"        # a year without deductible-share presets
+
+
+def deduction_lines(summary: dict) -> list[dict]:
+    """What is deducted in a year, line by line, as both front ends show it on the Overview: [{"label", "note",
+    "amount" (display text)}] from the gross income to the total deducted."""
+    nondeductible = summary["expenses_paid"] - summary["expenses_deductible"]
+    before_shares = (f", {money(summary['depreciation_full'])} before the deductible shares"
+                     if summary["depreciation_full"] != summary["depreciation"] else "")
+    return [
+        {"label": "Gross income", "note": "", "amount": money(summary["income"])},
+        {"label": "Expenses paid", "note": f"{summary['n_expenses']} expense(s), in RON",
+         "amount": money(summary["expenses_paid"])},
+        {"label": "Non-deductible part", "note": "the part of expenses with a deductible share under 100%",
+         "amount": ("−" if nondeductible > 0 else "") + money(nondeductible)},
+        {"label": "Depreciation of fixed assets", "note": f"{summary['n_assets']} asset(s){before_shares}",
+         "amount": money(summary["depreciation"])},
+        {"label": "Total deducted", "note": "expenses paid − non-deductible part + depreciation",
+         "amount": money(summary["expenses"])},
+    ]
 
 
 def currencies() -> list[str]:
@@ -258,7 +303,7 @@ def add_invoice(fields: dict, upload: Upload = None) -> Outcome:
 
 
 INVOICE_FIELDS = ("date", "payment_date", "client", "number", "amount", "currency")
-EXPENSE_FIELDS = ("date", "description", "category", "amount", "currency")
+EXPENSE_FIELDS = ("date", "description", "category", "amount", "currency", "deductible_share")
 
 
 def _valid_id(row_id) -> bool:
@@ -290,7 +335,8 @@ def expense_for_edit(row_id: int) -> dict | None:
     if row is None:
         return None
     return {"id": row["id"], "date": row["date"], "description": row["description"], "category": row["category"],
-            "amount": _amount_for_form(row["amount"]), "currency": row["currency"], "attachment": row["attachment"]}
+            "amount": _amount_for_form(row["amount"]), "currency": row["currency"], "attachment": row["attachment"],
+            "deductible_share": row["deductible_share"].replace(".", ",")}
 
 
 def _replace_proof(table: str, row, upload: Upload, remove_proof: bool, base: str | None) -> str | None:
@@ -343,6 +389,8 @@ def update_invoice(row_id: int, fields: dict, upload: Upload = None, remove_proo
 
 
 def update_expense(row_id: int, fields: dict, upload: Upload = None, remove_proof: bool = False) -> Outcome:
+    """Changes a stored expense, converted again at the rate of its date. An empty or missing deductible_share
+    keeps the share it has (a category's preset is only used for new expenses)."""
     form = {k: str(fields.get(k, "") or "") for k in EXPENSE_FIELDS}
     row = db.get("expenses", row_id) if _valid_id(row_id) else None
     if row is None:
@@ -350,33 +398,28 @@ def update_expense(row_id: int, fields: dict, upload: Upload = None, remove_proo
     try:
         if upload:
             attachments.check(*upload)
-        d = parse_date(form["date"])
-        if not form["description"].strip():
-            raise ValueError("description is empty")
-        value = parse_amount(form["amount"])
-        if value <= 0:
-            raise ValueError("amount must be positive")
-        rates, rates_err = load_rates()
-        conv = convert(rates, rates_err, value, form["currency"] or "RON", d)
+        new = _checked_expense(form, stored_share=row["deductible_share"])
     except ValueError as e:
         return Outcome(False, error=f"Expense not changed: {e}", form={**form, "id": row_id})
-    db.update_expense(row_id, {"date": d.isoformat(), "description": form["description"].strip(),
-                               "category": form["category"].strip(), "amount": canonical(value), **conv})
+    db.update_expense(row_id, new)
     warning = _replace_proof("expenses", db.get("expenses", row_id), upload, remove_proof, None)
-    return Outcome(True, message="Expense changed" + (f" ({warning})." if warning else "."), year=str(d.year))
+    year = new["date"][:4]
+    return Outcome(True, message="Expense changed" + (f" ({warning})." if warning else "."), year=year,
+                   extra={"id": row_id, **_asset_hint(new["amount_ron"], year)})
 
 
 def entry_year(table: str, row_id: int) -> str | None:
-    """The year an invoice (by the date it counts on) or an expense belongs to."""
-    row = db.get(table, row_id) if table in ("invoices", "expenses") and _valid_id(row_id) else None
+    """The year an invoice (by the date it counts on), an expense or an asset (by the day it was bought)
+    belongs to."""
+    row = db.get(table, row_id) if table in db.TABLES and _valid_id(row_id) else None
     if row is None:
         return None
     return (row["income_date"] if table == "invoices" else row["date"])[:4]
 
 
 def delete(table: str, row_id: int) -> Outcome:
-    """Deletes an invoice or expense and its proof."""
-    valid = 1 <= row_id <= 2**63 - 1
+    """Deletes an invoice, expense or fixed asset and its proof."""
+    valid = table in db.TABLES and _valid_id(row_id)
     credit_notes = ((invoicing.issued_for_income(row_id) or {}).get("credit_notes", [])
                     if valid and table == "invoices" else [])
     row = db.delete(table, row_id) if valid else None
@@ -384,7 +427,7 @@ def delete(table: str, row_id: int) -> Outcome:
         return Outcome(False, error="Nothing to delete.")
     attachments.remove(table, row["attachment"])
     issued = invoicing.income_deleted(row_id) if table == "invoices" else None
-    what = "Invoice" if table == "invoices" else "Expense"
+    what = {"invoices": "Invoice", "expenses": "Expense", "assets": "Asset"}[table]
     year = (row["income_date"] if table == "invoices" else row["date"])[:4]
     if issued:
         still = (f" Its credit notes ({', '.join(credit_notes)}) stay in Income." if credit_notes else "")
@@ -396,25 +439,241 @@ def delete(table: str, row_id: int) -> Outcome:
 
 # Expenses
 
+def _checked_expense(form: dict, stored_share: str | None = None) -> dict:
+    """The expense row to store from the form's fields; raises ValueError.
+
+    The deductible share: as typed; when empty, the stored share (an expense being changed), or else the
+    preset settings.json gives the category that year (deductible_categories), or else 100%."""
+    d = parse_date(form["date"])
+    if not form["description"].strip():
+        raise ValueError("description is empty")
+    value = parse_amount(form["amount"])
+    if value <= 0:
+        raise ValueError("amount must be positive")
+    share_text = form.get("deductible_share", "").strip()
+    category = form["category"].strip()
+    if share_text:
+        share = deductible.clean_share(share_text)
+    else:
+        share = stored_share or deductible.preset_for(category, str(d.year)) or deductible.FULL
+    rates, rates_err = load_rates()
+    conv = convert(rates, rates_err, value, form["currency"] or "RON", d)
+    return {"date": d.isoformat(), "description": form["description"].strip(), "category": category,
+            "amount": canonical(value), **conv, "deductible_share": share}
+
+
+def _asset_hint(amount_ron: str, year: str) -> dict:
+    """Outcome.extra for an expense above the year's fixed-asset threshold: {"asset_hint": text}. It does not
+    stop the expense from being saved."""
+    threshold = assets.above_threshold(amount_ron, year)
+    if threshold is None:
+        return {}
+    return {"asset_hint": (f"{money(amount_ron)} RON is above the fixed-asset threshold of {money(threshold)} RON "
+                           f"for {year}. If it is equipment or another asset used for more than a year, it belongs "
+                           f"in Assets, where it is depreciated over its useful life: use Move to assets.")}
+
+
 def add_expense(fields: dict, upload: Upload = None) -> Outcome:
-    form = {k: str(fields.get(k, "") or "") for k in ("date", "description", "category", "amount", "currency")}
+    """Adds an expense. fields: date, description, category, amount, currency and deductible_share (optional:
+    empty = the category's preset for that year, or 100%). Outcome.extra: "id" of the new expense, and "asset_hint"
+    when it is above the fixed-asset threshold (see _asset_hint)."""
+    form = {k: str(fields.get(k, "") or "") for k in EXPENSE_FIELDS}
     try:
         if upload:
             attachments.check(*upload)
-        d = parse_date(form["date"])
-        if not form["description"].strip():
-            raise ValueError("description is empty")
-        value = parse_amount(form["amount"])
-        if value <= 0:
-            raise ValueError("amount must be positive")
-        rates, rates_err = load_rates()
-        conv = convert(rates, rates_err, value, form["currency"] or "RON", d)
+        new = _checked_expense(form)
     except ValueError as e:
         return Outcome(False, error=f"Expense not added: {e}", form=form)
-    new_id = db.insert_expense({"date": d.isoformat(), "description": form["description"].strip(),
-                                "category": form["category"].strip(), "amount": canonical(value), **conv})
+    new_id = db.insert_expense(new)
     warning = _attach("expenses", new_id, upload)
-    return Outcome(True, message="Expense added" + (f" ({warning})." if warning else "."), year=str(d.year))
+    year = new["date"][:4]
+    return Outcome(True, message="Expense added" + (f" ({warning})." if warning else "."), year=year,
+                   extra={"id": new_id, **_asset_hint(new["amount_ron"], year)})
+
+
+# Fixed assets
+
+ASSET_FIELDS = assets.FIELDS
+
+
+def asset_classes(year: str) -> dict:
+    """What the asset form offers for a year (the year it was bought): the threshold, the classes with their
+    useful-life range and the shortest life the form starts with, whether the values are checked, and the
+    error when settings.json has none."""
+    values, src, err = settings.asset_settings(year)
+    if values is None:
+        return {"year": year, "source": None, "error": err, "threshold": None, "classes": [], "checked": False,
+                "note": ""}
+    classes = [{"key": k, **c, "default_years": c["min_years"]} for k, c in values["classes"].items()]
+    return {"year": year, "source": src, "error": None, "threshold": values["threshold"], "classes": classes,
+            "checked": values["checked"], "note": values["note"]}
+
+
+def _asset_entry(row, year: str) -> dict:
+    where = assets.position(row, year)
+    return {"id": row["id"], "description": row["description"], "asset_class": row["asset_class"],
+            "class_label": row["class_label"], "class_code": row["class_code"], "date": row["date"],
+            "in_use_date": row["in_use_date"], "amount": row["amount"], "currency": row["currency"],
+            "rate": row["rate"], "rate_date": row["rate_date"], "amount_ron": row["amount_ron"],
+            "useful_life_years": int(row["useful_life_months"]) // 12, "deductible_share": row["deductible_share"],
+            "share_display": deductible.display(row["deductible_share"]), "attachment": row["attachment"],
+            "moved_from": row["moved_from"], **where}
+
+
+def assets_view(wanted: str | None) -> dict:
+    """Everything the Assets tab shows for a year: the register (every asset bought by the end of that year,
+    with its depreciation that year, what is depreciated by the end of it and what is left), the year's
+    totals, and the classes the form offers for new assets."""
+    summaries = taxes.all_years()
+    year = resolve_year(wanted, summaries)
+    current = next((s for s in summaries if s["year"] == year), None) or taxes.year_summary(year)
+    rows = [_asset_entry(r, year) for r in db.list_assets() if r["date"][:4] <= year]
+    return {"year": year, "years": available_years(summaries), "current": current, "assets": rows,
+            "depreciation": current["depreciation"], "depreciation_full": current["depreciation_full"],
+            "classes": asset_classes(str(today().year))}
+
+
+def asset_for_edit(row_id) -> dict | None:
+    """A stored asset as the form shows it, or None."""
+    row = db.get("assets", row_id) if _valid_id(row_id) else None
+    if row is None:
+        return None
+    return {"id": row["id"], "description": row["description"], "asset_class": row["asset_class"],
+            "class_label": row["class_label"], "date": row["date"], "in_use_date": row["in_use_date"],
+            "amount": _amount_for_form(row["amount"]), "currency": row["currency"],
+            "useful_life_years": str(int(row["useful_life_months"]) // 12),
+            "deductible_share": row["deductible_share"].replace(".", ","), "attachment": row["attachment"]}
+
+
+def _depreciation_text(row: dict) -> str:
+    p = assets.plan(row)
+    years = ", ".join(f"{y}: {money(v)}" for y, v in p["deductible"].items())
+    share = "" if row["deductible_share"] == deductible.FULL else \
+        f" ({deductible.display(row['deductible_share'])} of {money(row['amount_ron'])} RON is deductible)"
+    return (f"depreciated over {int(row['useful_life_months']) // 12} years, {p['first']} to {p['last']}{share}: "
+            f"{years} RON")
+
+
+def add_asset(fields: dict, upload: Upload = None) -> Outcome:
+    """Adds a fixed asset. fields: see assets.build. Refused when it is not above the fixed-asset threshold of the
+    year it was bought (it is then an expense), or its useful life is outside its class's range."""
+    form = {k: str(fields.get(k, "") or "") for k in ASSET_FIELDS}
+    try:
+        if upload:
+            attachments.check(*upload)
+        row = assets.build(form)
+    except ValueError as e:
+        return Outcome(False, error=f"Asset not added: {e}.", form=form)
+    new_id = db.insert_asset(row)
+    warning = _attach("assets", new_id, upload)
+    return Outcome(True, year=row["date"][:4], extra={"id": new_id},
+                   message=f"Asset added, {_depreciation_text(row)}" + (f" ({warning})." if warning else "."))
+
+
+def update_asset(row_id, fields: dict, upload: Upload = None, remove_proof: bool = False) -> Outcome:
+    """Changes a stored asset. It keeps its conversion, useful life and share unless they are changed, and
+    the threshold and its class's range are only checked again for what changed."""
+    form = {k: str(fields.get(k, "") or "") for k in ASSET_FIELDS}
+    previous = db.get("assets", row_id) if _valid_id(row_id) else None
+    if previous is None:
+        return Outcome(False, error="Asset not changed: it no longer exists.")
+    try:
+        if upload:
+            attachments.check(*upload)
+        row = assets.build(form, previous=previous)
+    except ValueError as e:
+        return Outcome(False, error=f"Asset not changed: {e}.", form={**form, "id": row_id})
+    db.update_asset(row_id, row)
+    warning = _replace_proof("assets", db.get("assets", row_id), upload, remove_proof, None)
+    return Outcome(True, year=row["date"][:4],
+                   message=f"Asset changed, {_depreciation_text(row)}" + (f" ({warning})." if warning else "."))
+
+
+MOVE_FIELDS = ("description", "asset_class", "in_use_date", "useful_life_years", "deductible_share")
+
+
+def move_view(expense_id) -> dict | None:
+    """What the Move to assets page shows for an expense, or None: the expense, the asset classes of its year
+    (the year it was bought), and what the form starts with (no class chosen, put into use on the day it was
+    bought, the expense's description and share)."""
+    row = db.get("expenses", expense_id) if _valid_id(expense_id) else None
+    if row is None:
+        return None
+    year = row["date"][:4]
+    expense = {"id": row["id"], "date": row["date"], "description": row["description"], "category": row["category"],
+               "amount": row["amount"], "currency": row["currency"], "amount_ron": row["amount_ron"],
+               "share": deductible.display(row["deductible_share"]), "attachment": row["attachment"],
+               "deductible": deductible.deductible_part(row["amount_ron"], row["deductible_share"])}
+    form = {"description": row["description"], "asset_class": "", "in_use_date": row["date"], "useful_life_years": "",
+            "deductible_share": row["deductible_share"].replace(".", ",")}
+    return {"expense": expense, "classes": asset_classes(year), "form": form, "year": year,
+            "movable": assets.above_threshold(row["amount_ron"], year) is not None}
+
+
+def _move_plan(expense_id, fields: dict):
+    """(expense, asset row) for moving an expense to Assets; raises ValueError. The asset keeps the expense's
+    description (unless another is given), date, amount and conversion, and its deductible share unless
+    another is given."""
+    expense = db.get("expenses", expense_id) if _valid_id(expense_id) else None
+    if expense is None:
+        raise LookupError("that expense does not exist (any more)")
+    form = {k: str(fields.get(k, "") or "") for k in MOVE_FIELDS}
+    form.update(description=form["description"] or expense["description"], date=expense["date"],
+                amount=expense["amount"], currency=expense["currency"])
+    conversion = {k: expense[k] for k in ("currency", "rate", "rate_date", "amount_ron")}
+    row = assets.build(form, conversion=conversion, default_share=expense["deductible_share"])
+    return expense, row
+
+
+def move_expense_question(expense_id, fields: dict) -> Outcome:
+    """What moving an expense to Assets would do, to ask before doing it (nothing is changed). fields:
+    asset_class, in_use_date, useful_life_years (empty = the shortest), deductible_share (empty = the
+    expense's), description (empty = the expense's). Outcome.extra["question"] is the text to confirm."""
+    try:
+        expense, row = _move_plan(expense_id, fields)
+    except LookupError as e:
+        return Outcome(False, error=f"Not moved: {e}.")
+    except ValueError as e:
+        return Outcome(False, error=f"Not moved: {e}.", form={k: str(fields.get(k, "") or "") for k in MOVE_FIELDS})
+    year = expense["date"][:4]
+    part = deductible.deductible_part(expense["amount_ron"], expense["deductible_share"])
+    proof_note = " Its proof moves with it." if expense["attachment"] else ""
+    question = (f"Move “{expense['description']}” ({money(expense['amount_ron'])} RON, {expense['date']}) from "
+                f"Expenses to Assets? The expense is removed, so the deductible expenses of {year} go down by "
+                f"{money(part)} RON. Instead it is {_depreciation_text(row)}.{proof_note}")
+    return Outcome(True, year=year, extra={"question": question, "schedule": assets.plan(row)["deductible"]})
+
+
+def move_expense_to_asset(expense_id, fields: dict, confirmed: bool) -> Outcome:
+    """Moves an expense to Assets, all or nothing: the asset is added (with the expense's proof) and the
+    expense removed. Only when confirmed, after showing move_expense_question's text."""
+    if not confirmed:
+        return Outcome(False, error="Not moved: the move was not confirmed.")
+    try:
+        expense, row = _move_plan(expense_id, fields)
+    except LookupError as e:
+        return Outcome(False, error=f"Not moved: {e}.")
+    except ValueError as e:
+        return Outcome(False, error=f"Not moved: {e}.", form={k: str(fields.get(k, "") or "") for k in MOVE_FIELDS})
+    moved_proof = None
+    try:
+        with db.connect() as con:
+            gone = con.execute("DELETE FROM expenses WHERE id=? AND created_at=?",
+                               (expense["id"], expense["created_at"])).rowcount
+            if gone != 1:
+                raise LookupError("that expense does not exist (any more)")
+            new_id = db.insert_asset({**row, "moved_from": f"expense {expense['id']}"}, con)
+            if expense["attachment"]:
+                moved_proof = attachments.move("expenses", expense["attachment"], "assets", new_id)
+                con.execute("UPDATE assets SET attachment=? WHERE id=?", (moved_proof or "", new_id))
+    except LookupError as e:
+        return Outcome(False, error=f"Not moved: {e}.")
+    except Exception as e:
+        if moved_proof:
+            attachments.move_back("assets", moved_proof, "expenses", expense["attachment"])
+        return Outcome(False, error=f"Not moved: {e}. Nothing was changed.")
+    return Outcome(True, year=expense["date"][:4], extra={"id": new_id},
+                   message=f"“{row['description']}” moved from Expenses to Assets: it is now {_depreciation_text(row)}.")
 
 
 # Settings
@@ -426,7 +685,7 @@ OPTIONAL_FIELDS = (("trade_register", settings.clean_trade_register), ("phone", 
 def record_counts() -> dict:
     try:
         with db.connect() as con:
-            return {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("invoices", "expenses")}
+            return {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in db.TABLES}
     except Exception:
         return {}
 
@@ -445,6 +704,20 @@ def settings_view(form: dict | None = None, salary: dict | None = None) -> dict:
         values, src, err = settings.tax_settings(y)
         tax_years.append({"year": y, "tax": values, "source": src, "error": err,
                           "own": isinstance(blocks.get(y), dict) and "minimum_wage" in blocks[y]})
+    asset_years = []
+    for y in available_years():
+        found = asset_classes(y)
+        presets = share_presets(y)
+        own = isinstance(blocks.get(y), dict) and "fixed_assets" in blocks[y]
+        status = ("" if found["error"] else
+                  f"no values for {y} — uses {found['source']}" + ("" if found["checked"] else ", not checked")
+                  if not own else "checked" if found["checked"] else "not checked")
+        asset_years.append({**found, "presets": presets["presets"], "presets_error": presets["error"], "own": own,
+                            "status": status,
+                            "threshold_text": f"more than {money(found['threshold'])} RON" if not found["error"] else "",
+                            "classes_text": [f"{c['label']}{' (' + c['code'] + ')' if c['code'] else ''}: "
+                                             f"{c['min_years']}–{c['max_years']} years" for c in found["classes"]],
+                            "presets_text": [f"{p['category']}: {p['display']}" for p in presets["presets"]]})
     stored_register = settings.firm()["trade_register"]
     lifetime = settings.lifetime_years(firm_values.get("trade_register", "")) or settings.lifetime_years(stored_register)
     marked = settings.marked_years()
@@ -454,7 +727,7 @@ def settings_view(form: dict | None = None, salary: dict | None = None) -> dict:
     code = (firm_values.get("caen_code") or "").strip()
     rev_codes = codes.get(rev, {})
     return {
-        "form": firm_values, "tax_years": tax_years, "settings_err": settings_err,
+        "form": firm_values, "tax_years": tax_years, "asset_years": asset_years, "settings_err": settings_err,
         "caen": codes, "caen_err": caen_err, "rev": rev,
         "secondary": [{"code": c, "entry": rev_codes.get(c)} for c in firm_values.get("secondary_caen", [])],
         "caen_entry": rev_codes.get(code), "caen_other": codes.get("2" if rev == "3" else "3", {}).get(code),
@@ -875,6 +1148,8 @@ def restore_backup(data: bytes, confirmed: bool) -> Outcome:
     firm_info = manifest.get("firm") or {}
     who = " · ".join(v for v in (firm_info.get("name"), firm_info.get("cui")) if v) or "an unnamed firm"
     n = manifest["restored_counts"]
+    fixed_assets = f"{n['assets']} fixed asset(s), " if n.get("assets") else ""      # mentioned when there are any
     return Outcome(True, message=(f"Backup restored: {who}, made {manifest.get('created', '?')[:16].replace('T', ' ')} — "
-                                  f"{n['invoices']} invoice(s), {n['expenses']} expense(s), {n['attachments']} proof(s). "
+                                  f"{n['invoices']} invoice(s), {n['expenses']} expense(s), {fixed_assets}"
+                                  f"{n['attachments']} proof(s). "
                                   f"The previous state was saved in {manifest['safety_copy']}."))

@@ -90,6 +90,81 @@ def tax_settings(year: str) -> tuple[dict | None, str | None, str | None]:
     return values, src, None
 
 
+def _latest_block_with(key: str, year: str) -> tuple[object, str | None]:
+    """The value of an optional per-year key: the year's own, or the latest earlier year's that has it.
+    Returns (value, year it comes from), or (None, None) when no year up to this one has it.
+    Raises SettingsError when settings.json cannot be read."""
+    years = year_blocks()
+    candidates = sorted((y for y, b in years.items()
+                         if y.isdigit() and year.isdigit() and int(y) <= int(year) and isinstance(b, dict) and key in b),
+                        key=int)
+    return (years[candidates[-1]][key], candidates[-1]) if candidates else (None, None)
+
+
+def _whole_number(value) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, Decimal)):
+        return None
+    return int(value) if value == int(value) else None
+
+
+def asset_settings(year: str) -> tuple[dict | None, str | None, str | None]:
+    """The fixed-asset values for a year: {"threshold", "classes", "checked", "note"}, from the year's own
+    fixed_assets block or the latest earlier year's. Returns (values, year they come from, error).
+
+    classes: {key: {"label", "code", "min_years", "max_years"}}, the useful-life range of each asset class
+    (HG 2139/2004). These are separate from the tax values: a settings.json without them still calculates
+    CAS, CASS and income tax; only adding fixed assets needs them."""
+    try:
+        block, src = _latest_block_with("fixed_assets", year)
+    except SettingsError as e:
+        return None, None, str(e)
+    if src is None:
+        return None, None, (f"there are no fixed-asset values for {year} or any earlier year in {SETTINGS_PATH.name} "
+                            f"(add a fixed_assets block, see the README)")
+    where = f"fixed_assets for {src} in {SETTINGS_PATH.name}"
+    if not isinstance(block, dict):
+        return None, src, f"{where} should be a set of values"
+    threshold = block.get("threshold")
+    if isinstance(threshold, bool) or not isinstance(threshold, (int, Decimal)) or not threshold > 0:
+        return None, src, f"{where}: threshold should be an amount in RON above 0"
+    classes = block.get("classes")
+    if not isinstance(classes, dict) or not classes:
+        return None, src, f"{where}: classes should list at least one asset class"
+    clean = {}
+    for key, c in classes.items():
+        if not isinstance(c, dict) or not isinstance(c.get("label"), str) or not c["label"].strip():
+            return None, src, f"{where}: the class {key} needs a label"
+        low, high = _whole_number(c.get("min_years")), _whole_number(c.get("max_years"))
+        if low is None or high is None or not 1 <= low <= high <= 100:
+            return None, src, f"{where}: the class {key} needs min_years and max_years, whole years with min ≤ max"
+        clean[str(key)] = {"label": c["label"].strip(), "code": str(c.get("code") or ""), "min_years": low,
+                           "max_years": high}
+    return ({"threshold": Decimal(str(threshold)), "classes": clean, "checked": block.get("checked") is True,
+             "note": str(block.get("note") or "")}, src, None)
+
+
+def share_presets(year: str) -> tuple[dict[str, Decimal], str | None, str | None]:
+    """The expense categories with a limited deductible share for a year ({category: percent}, e.g.
+    {"Car (mixed use)": 50}), from the year's own deductible_categories or the latest earlier year's.
+    Returns (presets, year they come from, error). No presets anywhere is not an error: every category is 100%."""
+    try:
+        block, src = _latest_block_with("deductible_categories", year)
+    except SettingsError as e:
+        return {}, None, str(e)
+    if src is None:
+        return {}, None, None
+    where = f"deductible_categories for {src} in {SETTINGS_PATH.name}"
+    if not isinstance(block, dict):
+        return {}, src, f"{where} should be a set of category: percent pairs"
+    presets = {}
+    for name, pct in block.items():
+        if isinstance(pct, bool) or not isinstance(pct, (int, Decimal)) or not 1 <= pct <= 100 or not name.strip():
+            return {}, src, (f"{where}: {name or 'a category'} should have a percentage from 1 to 100 "
+                             f"(write 50 for 50%)")
+        presets[name.strip()] = Decimal(str(pct))
+    return presets, src, None
+
+
 FIRM_TEXT_FIELDS = ("name", "cui", "caen_code", "trade_register", "phone", "email", "iban", "address")
 
 

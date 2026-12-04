@@ -17,7 +17,35 @@
       "income_tax_rate": 0.1,
       "has_salary": false,
       "checked": false,
-      "note": "Minimum wage 4050 RON from 1 Jan 2025 (HG 1506/2024). CASS floor 6, ceiling 60 minimum wages."
+      "note": "Minimum wage 4050 RON from 1 Jan 2025 (HG 1506/2024). CASS floor 6, ceiling 60 minimum wages.",
+      "fixed_assets": {
+        "threshold": 2500,
+        "classes": {
+          "computers": {
+            "label": "Computers and peripherals",
+            "code": "2.2.9",
+            "min_years": 2,
+            "max_years": 4
+          },
+          "cars": {
+            "label": "Cars",
+            "code": "2.3.2.1.1",
+            "min_years": 4,
+            "max_years": 6
+          },
+          "furniture": {
+            "label": "Furniture",
+            "code": "3.1.1",
+            "min_years": 9,
+            "max_years": 15
+          }
+        },
+        "checked": false,
+        "note": "To check: the 2.500 lei threshold (an asset must cost more) and the useful-life ranges and codes, which are from the Catalogue of normal useful lives (HG 2139/2004), entered from memory."
+      },
+      "deductible_categories": {
+        "Car (mixed use)": 50
+      }
     },
     "2026": {
       "minimum_wage": 4050,
@@ -30,7 +58,35 @@
       "income_tax_rate": 0.1,
       "has_salary": false,
       "checked": false,
-      "note": "To check: minimum wage 4050 until 30 Jun 2026 and 4325 from 1 Jul 2026, so 4050 at the 25 May deadline. CASS ceiling raised from 60 to 72 minimum wages (Law 141/2025)."
+      "note": "To check: minimum wage 4050 until 30 Jun 2026 and 4325 from 1 Jul 2026, so 4050 at the 25 May deadline. CASS ceiling raised from 60 to 72 minimum wages (Law 141/2025).",
+      "fixed_assets": {
+        "threshold": 2500,
+        "classes": {
+          "computers": {
+            "label": "Computers and peripherals",
+            "code": "2.2.9",
+            "min_years": 2,
+            "max_years": 4
+          },
+          "cars": {
+            "label": "Cars",
+            "code": "2.3.2.1.1",
+            "min_years": 4,
+            "max_years": 6
+          },
+          "furniture": {
+            "label": "Furniture",
+            "code": "3.1.1",
+            "min_years": 9,
+            "max_years": 15
+          }
+        },
+        "checked": false,
+        "note": "To check: the 2.500 lei threshold (an asset must cost more) and the useful-life ranges and codes, which are from the Catalogue of normal useful lives (HG 2139/2004), entered from memory."
+      },
+      "deductible_categories": {
+        "Car (mixed use)": 50
+      }
     }
   }
 }

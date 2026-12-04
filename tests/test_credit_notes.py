@@ -457,7 +457,7 @@ def test_a_credit_note_pdf_says_what_it_is_and_which_invoice_it_reverses(firm):
     text = flat(stored_pdf_text(cn["income_id"]))
     assert text.startswith("FACTURĂ STORNO / CREDIT NOTE Stornează factura / Reverses invoice "
                            f"PFA-0001 din / of {day(D1)}")
-    for words in ("Seria / Series: PFA Nr. / No.: 0002", f"Data / Date: {day(D2)}", "Carpathia SRL", "RO14399840",
+    for words in ("Seria / Series: PFA Nr. / No.: 0002", f"Data / Date: {day(D2)}", "Carpathia SRL", "RO35792469",
                   "Test PFA", "Științei", "Neplătitor de TVA", "Programare", "Dezvoltare software",
                   "Factura circulă fără semnătură"):
         assert words in text, words

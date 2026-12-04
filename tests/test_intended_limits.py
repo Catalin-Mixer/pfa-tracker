@@ -258,3 +258,56 @@ def test_editing_income_reprints_the_pdf(invoicing_ready):
     text = PdfReader(io.BytesIO((ATTACHMENTS_DIR / "invoices" / row["attachment"]).read_bytes())).pages[0].extract_text()
     assert "999,00" in text
 
+
+
+# Fixed assets and limited deductibility (see test_assets.py for what is done)
+
+def _assets_ready(settings_path):
+    from test_assets import FIXED_ASSETS, set_year_values
+    set_year_values(settings_path, LAST_YEAR, fixed_assets=FIXED_ASSETS)
+
+
+def _year(year):
+    return next(s for s in taxes.all_years() if s["year"] == year)
+
+
+@limit(reason="selling or scrapping a fixed asset is not recorded: its depreciation always runs to the end of its "
+              "useful life, and what is left of its value is never deducted early")
+def test_selling_or_scrapping_an_asset(settings_path):
+    from tracker import services
+    _assets_ready(settings_path)
+    services.add_asset({"description": "Laptop", "asset_class": "computers", "date": f"{LAST_YEAR}-01-10",
+                        "in_use_date": f"{LAST_YEAR}-01-10", "amount": "6000", "currency": "RON",
+                        "useful_life_years": "2"})
+    services.update_asset(1, {"description": "Laptop", "asset_class": "computers", "date": f"{LAST_YEAR}-01-10",
+                              "in_use_date": f"{LAST_YEAR}-01-10", "amount": "6000", "currency": "RON",
+                              "useful_life_years": "2", "disposed_date": f"{LAST_YEAR}-06-30"})
+    assert _year(YEAR)["depreciation"] == 0
+
+
+@limit(reason="protocol expenses are not capped at 2% of the base the law sets; only percentage shares are applied")
+def test_protocol_expenses_capped_at_two_percent():
+    from tracker import services
+    services.add_invoice({"date": f"{LAST_YEAR}-02-03", "client": "Acme", "amount": "100000", "currency": "RON"})
+    services.add_expense({"date": f"{LAST_YEAR}-02-04", "description": "Client dinner", "category": "Protocol",
+                          "amount": "10000", "currency": "RON"})
+    assert _year(LAST_YEAR)["expenses"] <= Decimal("2000")
+
+
+@limit(reason="voluntary pension and private health insurance are not capped at 400 EUR a year each; only "
+              "percentage shares are applied")
+def test_voluntary_pension_capped_at_400_eur():
+    from tracker import services
+    services.add_expense({"date": f"{LAST_YEAR}-02-04", "description": "Pilon III", "category": "Voluntary pension",
+                          "amount": "5000", "currency": "RON"})
+    assert _year(LAST_YEAR)["expenses"] <= 400 * Decimal(5)          # 400 EUR at 5 RON
+
+
+@limit(reason="the depreciation of a car is not capped at 1.500 lei a month; only its deductible share is applied")
+def test_car_depreciation_capped_at_1500_a_month(settings_path):
+    from tracker import services
+    _assets_ready(settings_path)
+    services.add_asset({"description": "Car", "asset_class": "cars", "date": f"{LAST_YEAR}-01-10",
+                        "in_use_date": f"{LAST_YEAR}-01-15", "amount": "200000", "currency": "RON",
+                        "useful_life_years": "4"})
+    assert _year(LAST_YEAR)["depreciation"] <= 11 * Decimal(1500)      # February to December

@@ -35,10 +35,10 @@ def test_saving_settings_makes_a_missing_settings_file(client, settings_path):
     from tracker import config
     settings_path.unlink()
     assert "settings file not found" in client.get("/settings").text           # said until something is saved
-    r = client.post("/settings", data={"name": "Test PFA", "cui": "RO14399840"}, follow_redirects=False)
+    r = client.post("/settings", data={"name": "Test PFA", "cui": "RO35792469"}, follow_redirects=False)
     assert r.status_code == 303
     data = json.loads(settings_path.read_text())
-    assert (data["firm"]["name"], data["firm"]["cui"]) == ("Test PFA", "RO14399840")
+    assert (data["firm"]["name"], data["firm"]["cui"]) == ("Test PFA", "RO35792469")
     # it starts like a new profile: the default tax values per year, no salaried job marked
     template = json.loads(config.default_settings_template().read_text(encoding="utf-8"))["years"]
     assert set(data["years"]) == set(template) | {str(YEAR)}

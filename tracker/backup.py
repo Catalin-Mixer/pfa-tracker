@@ -2,7 +2,8 @@
 another computer that has the tracker installed.
 
 The zip contains manifest.json, settings.json, rates.csv, caen_codes.xlsx, pfa.sqlite and the
-proofs under attachments/invoices and attachments/expenses.
+proofs under attachments/invoices, attachments/expenses and attachments/assets. Backups made before fixed
+assets existed have no assets table and no assets folder; they restore as they are, with no assets.
 """
 import io
 import json
@@ -21,7 +22,11 @@ FORMAT = 1
 APP = "pfa-tracker"
 MAX_BUNDLE_BYTES = 1024 * 1024 * 1024          # 1 GB unpacked
 SAFE_NAME = re.compile(r"[A-Za-z0-9._-]{1,200}")
-TABLES = {"invoices", "expenses"}
+TABLES = {"invoices", "expenses"}                  # every backup has these
+COUNTED = ("assets", "expenses", "invoices")       # counted in the manifest, when the database has them
+PROOF_FOLDERS = ("invoices", "expenses", "assets")
+ASSET_COLUMNS = {"description", "date", "in_use_date", "amount", "currency", "rate", "rate_date", "amount_ron",
+                 "useful_life_months", "deductible_share", "created_at"}
 REQUIRED_COLUMNS = {
     "invoices": {"date", "client", "number", "amount", "currency", "rate", "rate_date", "amount_ron", "source", "created_at"},
     "expenses": {"date", "description", "category", "amount", "currency", "rate", "rate_date", "amount_ron", "created_at"},
@@ -40,7 +45,8 @@ def _firm() -> dict:
 
 def _counts() -> dict:
     with db.connect() as con:
-        return {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in sorted(TABLES)}
+        tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        return {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in COUNTED if t in tables}
 
 
 def _database_bytes() -> bytes:
@@ -54,7 +60,7 @@ def _database_bytes() -> bytes:
 
 def _attachments() -> list[tuple[str, Path]]:
     out = []
-    for table in ("invoices", "expenses"):
+    for table in PROOF_FOLDERS:
         folder = ATTACHMENTS_DIR / table
         if folder.is_dir():
             out += [(f"attachments/{table}/{p.name}", p) for p in sorted(folder.iterdir()) if p.is_file()]
@@ -111,7 +117,7 @@ def inspect_bundle(data: bytes) -> dict:
         if name in ("manifest.json", "pfa.sqlite", "settings.json", "rates.csv", "caen_codes.xlsx"):
             continue
         parts = name.split("/")
-        ok = (len(parts) == 3 and parts[0] == "attachments" and parts[1] in ("invoices", "expenses")
+        ok = (len(parts) == 3 and parts[0] == "attachments" and parts[1] in PROOF_FOLDERS
               and SAFE_NAME.fullmatch(parts[2]) and parts[2].rsplit(".", 1)[-1].lower() in ATTACHMENT_EXTENSIONS
               and ".." not in parts[2])
         if not ok:
@@ -167,8 +173,37 @@ def _check_database(path: Path) -> None:
                         ok = False
                     if not ok:
                         raise BackupError(f"the backup's database holds an unreadable {table[:-1]} (id {row[0]})")
+            _check_shares_and_assets(con, tables)
     except sqlite3.DatabaseError:
         raise BackupError("the backup's database is not a SQLite file")
+
+
+def _check_shares_and_assets(con: sqlite3.Connection, tables: set) -> None:
+    """Deductible shares and fixed assets, when the backup has them (older backups have neither), must be
+    readable: the yearly totals are worked out from them."""
+    from datetime import date
+    from decimal import Decimal
+    from .deductible import clean_share
+    columns = {r[1] for r in con.execute("PRAGMA table_info(expenses)")}
+    if "deductible_share" in columns:
+        for row_id, share in con.execute("SELECT id, deductible_share FROM expenses"):
+            try:
+                clean_share(share)
+            except (ValueError, TypeError, AttributeError):
+                raise BackupError(f"the backup's database holds an expense with an unreadable deductible share (id {row_id})")
+    if "assets" not in tables:
+        return
+    if not ASSET_COLUMNS <= {r[1] for r in con.execute("PRAGMA table_info(assets)")}:
+        raise BackupError("the backup's database is not a tracker database (assets columns missing)")
+    for row in con.execute("SELECT id, date, in_use_date, amount, amount_ron, useful_life_months, deductible_share "
+                           "FROM assets"):
+        try:
+            date.fromisoformat(row[1]), date.fromisoformat(row[2]), Decimal(row[3]), clean_share(row[6])
+            ok = Decimal(row[4]).is_finite() and isinstance(row[5], int) and 1 <= row[5] <= 1200
+        except (ValueError, TypeError, ArithmeticError, AttributeError):
+            ok = False
+        if not ok:
+            raise BackupError(f"the backup's database holds an unreadable asset (id {row[0]})")
 
 
 def _replace(path: Path, data: bytes) -> None:
@@ -186,7 +221,7 @@ def _apply(z: zipfile.ZipFile) -> None:
     for name, path in (("rates.csv", RATES_PATH), ("caen_codes.xlsx", CAEN_PATH)):
         if name in names:
             _replace(path, z.read(name))
-    for table in ("invoices", "expenses"):
+    for table in PROOF_FOLDERS:
         folder = ATTACHMENTS_DIR / table
         if folder.is_dir():
             for p in folder.iterdir():

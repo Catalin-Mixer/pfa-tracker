@@ -1,0 +1,14 @@
+.DS_Store
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+build/
+dist/
+coverage/
+htmlcov/
+node_modules/
+*.sqlite
+!profiles/p1/data/pfa.sqlite
+backups/

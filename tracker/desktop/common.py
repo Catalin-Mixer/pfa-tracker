@@ -92,6 +92,7 @@ QPushButton#plain:hover {{ background: {p['accent']}; color: {p['accent_text']};
 QPushButton#link:disabled, QPushButton#plain:disabled {{ color: {p['muted']}; }}
 QPushButton#swatch {{ border: 1px solid {p['input_border']}; border-radius: 4px; padding: 0; }}
 QLabel#message {{ background: {p['ok_bg']}; border: 1px solid {p['ok_border']}; border-radius: 6px; padding: 8px; color: {p['text']}; }}
+QLabel#hint {{ background: {p['accent_soft']}; border: 1px solid {p['accent']}; border-radius: 6px; padding: 8px; color: {p['text']}; }}
 QLabel#message[kind="error"] {{ background: {p['err_bg']}; border: 1px solid {p['err_border']}; color: {p['bad']}; }}
 QLabel[warn="true"], QCheckBox[warn="true"] {{ color: {p['warn']}; }}
 QLabel#error {{ background: {p['err_bg']}; border: 1px solid {p['err_border']}; border-radius: 6px; padding: 8px; color: {p['bad']}; }}
@@ -231,6 +232,32 @@ class Card(QFrame):
         self.sub.setText(sub)
         if title is not None:
             self.title.setText(title)
+        self.fit_text()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.fit_text()
+
+    def fit_text(self) -> None:
+        """Each line of the card keeps the full height its text needs at the card's width. Qt's layouts would
+        otherwise squeeze a wrapped label back to one line's height when its text starts to wrap (a second line
+        added to the sub text while the card is shown), cutting off the value and the text."""
+        margins = self.layout().contentsMargins()
+        width = self.width() - margins.left() - margins.right() - 2 * self.frameWidth()
+        if width <= 0:
+            return
+        for lbl in (self.title, self.value, self.sub):
+            lbl.setMinimumHeight(0)             # measured without the height set last time (Qt counts it in)
+            lbl.setMinimumHeight(max(lbl.heightForWidth(width) if lbl.wordWrap() else lbl.sizeHint().height(), 0))
+
+
+def invalidate_all(layout) -> None:
+    """Makes a layout and every layout nested in it work out their sizes again."""
+    if layout is None:
+        return
+    for i in range(layout.count()):
+        invalidate_all(layout.itemAt(i).layout())
+    layout.invalidate()
 
 
 def table(headers: list[str], numeric: set[int] = frozenset(), stretch: int | None = None,

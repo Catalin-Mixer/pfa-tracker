@@ -27,6 +27,7 @@
       <a href="/" class="{{ 'on' if page == 'overview' }}">Overview</a>
       <a href="/income" class="{{ 'on' if page == 'income' }}">Income</a>
       <a href="/expenses" class="{{ 'on' if page == 'expenses' }}">Expenses</a>
+      <a href="/assets" class="{{ 'on' if page == 'assets' }}">Assets</a>
       <a href="/invoicing" class="{{ 'on' if page == 'invoicing' }}">Invoicing</a>
       <a href="/settings" class="{{ 'on' if page == 'settings' }}">Settings</a>
     </nav>
@@ -35,6 +36,7 @@
 <main>
   {% if message %}<div class="msg ok">{{ message }}</div>{% endif %}
   {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+  {% if note %}<div class="msg hint" id="hint">{{ note }}{% if note_link %} <a class="button secondary" href="{{ note_link }}">Move to assets</a>{% endif %}</div>{% endif %}
   {% block content %}{% endblock %}
 </main>
 </body>

@@ -388,15 +388,15 @@ def test_proof_links_cannot_reach_other_files(client):
 
 def test_settings_are_saved_and_shown_in_the_header(client, settings_path):
     add_expense(client)
-    r = client.post("/settings", data={"name": "Popescu Ion PFA", "cui": "ro 14399840", "caen_code": "69.20",
+    r = client.post("/settings", data={"name": "Popescu Ion PFA", "cui": "ro 35792469", "caen_code": "69.20",
                                        "caen_revision": "3", "trade_register": f"F40/1234/{int(YEAR) - 3}",
                                        "salaried_years": [LAST_YEAR]}, follow_redirects=False)
     assert r.headers["location"] == "/settings"
     saved = json.loads(settings_path.read_text())
     assert {k: saved["firm"][k] for k in ("name", "cui", "caen_code", "caen_revision")} == {
-        "name": "Popescu Ion PFA", "cui": "RO14399840", "caen_code": "6920", "caen_revision": "3"}
+        "name": "Popescu Ion PFA", "cui": "RO35792469", "caen_code": "6920", "caen_revision": "3"}
     assert saved["years"][LAST_YEAR]["has_salary"] is True and saved["years"][YEAR]["has_salary"] is False
-    assert "Popescu Ion PFA · CUI RO14399840 · CAEN 6920" in client.get("/").text
+    assert "Popescu Ion PFA · CUI RO35792469 · CAEN 6920" in client.get("/").text
 
 
 def test_salaried_job_cannot_be_set_for_years_outside_the_pfa_lifetime(client, settings_path):
@@ -407,7 +407,7 @@ def test_salaried_job_cannot_be_set_for_years_outside_the_pfa_lifetime(client, s
 
 
 @pytest.mark.parametrize("data, message", [
-    ({"cui": "RO14399841"}, "check digit does not match"),
+    ({"cui": "RO35792460"}, "check digit does not match"),
     ({"cui": "abc"}, "not valid"),
     ({"caen_code": "62"}, "must be 4 digits"),
     ({"caen_code": "62a0"}, "must be 4 digits"),

@@ -50,7 +50,7 @@ Then open <http://127.0.0.1:8765>.
 - Double-click `PFA-Tax-Tracker` in the `pfa-tracker` folder, or use **PFA tax tracker
   (desktop)** in the **Shortcuts** menu, or run `~/pfa-tracker/PFA-Tax-Tracker`.
 - From the source code instead of the executable: `cd ~/pfa-tracker && python3 launcher.py`.
-- The window has the same four tabs. The year picker is at the top right. File choices (CSV
+- The window has the same six tabs. The year picker is at the top right. File choices (CSV
   import, proofs, backups) open the usual file dialogs, and a proof opens in the program your
   computer uses for that kind of file.
 - When you come back to the window it reloads, so changes made meanwhile in the browser show
@@ -99,14 +99,15 @@ the executable load it automatically. It only means the window uses the plain X 
 
 Every tab except Invoicing and Settings has a year picker at the top right: buttons while there are a few
 years, a drop-down once there are more than six. Only the current year and the years that have
-invoices or expenses are offered, never a future year; a year disappears from the picker when
-its last record is deleted. The year you pick stays selected when you switch tabs.
+invoices or expenses, or in which a fixed asset was bought or depreciated, are offered, never a future
+year; a year disappears from the picker when its last record is deleted. The year you pick stays
+selected when you switch tabs.
 
 Both versions have these tabs with the same contents; in the desktop app the year picker is a
 drop-down at the top right of the window.
 
 In the browser version, the web addresses never contain a year: every page has one fixed address (`/`, `/income`,
-`/expenses`, `/invoicing`, `/settings`). The picker stores the chosen year in a cookie in the browser, and
+`/expenses`, `/assets`, `/invoicing`, `/settings`). The picker stores the chosen year in a cookie in the browser, and
 the app checks it against the offered years every time. Anything added to an address
 (`?year=1999`, `?anything`) is dropped, and you're sent to the plain page with a note, so a year
 can't be reached by editing the address.
@@ -118,14 +119,18 @@ expense with a later date is refused. Dates before 2000 are refused as well.
 
 The summary for the selected year:
 
-- Gross income, deductible expenses and net income.
+- Gross income, the total deducted and net income.
 - The **total to pay**.
-- A step-by-step breakdown: net income → CAS → CASS → taxable income → income tax. Each line
-  says which rule applied, for example "net income is at least 24 minimum wages, so the base
-  is 24 × 4.050,00".
+- What is deducted, step by step: gross income, the expenses paid, minus their non-deductible
+  part (expenses with a deductible share under 100%), plus the depreciation of fixed assets, which
+  gives the **total deducted**.
+- A step-by-step breakdown: net income (gross income − total deducted) → CAS → CASS → taxable
+  income → income tax. Each line says which rule applied, for example "net income is at least 24
+  minimum wages, so the base is 24 × 4.050,00".
 - The values used for that year (minimum wage, thresholds, salaried job or not), with a
   warning if they are not yet marked as checked.
-- A table comparing all years.
+- A table comparing all years: income, deductible expenses, depreciation, net income, CAS, CASS,
+  taxable income, income tax and the total to pay.
 
 ### Income
 
@@ -206,9 +211,27 @@ Expenses have the same *Edit* and *Delete* buttons as invoices, with the same ru
 proof.
 
 Add a deductible expense with its date (today at the latest), amount, currency, description,
-an optional category and an optional proof (PDF or image). Expenses in another currency are
-converted the same way as invoices. The tab lists the expenses of the selected year, each with
-*Edit* and *Delete* buttons and, when there is a proof, a 📎 link that downloads it.
+an optional category, its **deductible share** and an optional proof (PDF or image). Expenses in
+another currency are converted the same way as invoices. The tab lists the expenses of the selected
+year, each with *Edit* and *Delete* buttons and, when there is a proof, a 📎 link that downloads it.
+
+- **Deductible share:** the percentage of the expense used for the PFA, from 1 to 100 (a car used
+  half for the business: 50). Left empty, a new expense takes the preset of its category from
+  `settings.json` (`deductible_categories`; the category field suggests those categories and the
+  share field shows the preset as you type), otherwise 100%. When editing, an empty share keeps
+  the share the expense has. See [Fixed assets and deductible shares](#fixed-assets-and-deductible-shares).
+- The **Deductible** column shows the part of each expense that counts, in RON, with its share when
+  it is under 100%. The card and the total line show the deductible expenses and what was paid.
+- **Above the fixed-asset threshold:** an expense that costs more than the threshold of its year is
+  saved as usual, and a note says it may be a fixed asset, with a *Move to assets* button.
+- **Move to assets** (on the rows above the threshold) opens a page where you choose the class, the
+  day it was put into use, the useful life (the shortest of the class's range is filled in) and the
+  share. *Show what will change* then asks the question: what leaves that year's deductible expenses
+  and the depreciation per year instead. Nothing changes until you click **Yes, move it to Assets**.
+  The asset keeps the expense's date, amount, exchange rate and proof, and the expense is removed.
+  In the desktop app these details open in place of the expense form, *Show what will change…* asks
+  the same question in a Yes/No box, and after a move the Assets tab opens, as the page does in the
+  browser.
 
 Proofs are kept apart from invoice proofs, in `data/attachments/expenses/`, named
 `<id>_<file name>`. They go through exactly the same checks as invoice proofs. Allowed types:
@@ -220,6 +243,34 @@ at least one page, an image must decode completely as the format its name says (
 cut short, or an image over 40 million pixels is refused), an XML file must be well-formed (and may not use entity tricks), and a text file must
 be UTF-8 text. Empty, damaged or renamed files are refused with the reason, and the invoice or
 expense is not saved until you choose a proper file or leave the proof out.
+
+### Assets
+
+The register of fixed assets (see [Fixed assets and deductible shares](#fixed-assets-and-deductible-shares)
+for the rules).
+
+**Adding one:** description, class (each with its useful-life range, for example *Computers and
+peripherals (2.2.9) · 2–4 years*), the day it was bought and the day it was put into use (today at
+the latest, not before it was bought), the cost and its currency, the useful life in whole years
+(choosing a class fills in the shortest; left empty, the shortest), the deductible share (empty =
+100%) and an optional proof. Under the form: the threshold of the current year, and whether its
+values are checked.
+
+- The cost must be **more than** the threshold of the year it was bought. Anything at or below it is
+  refused, with the advice to add it under Expenses.
+- Without `fixed_assets` values in `settings.json`, the tab says so and nothing can be added.
+- Proofs are kept in `data/attachments/assets/`, named `<id>_<file name>`, with the same checks as
+  the other proofs.
+
+**The register** of the selected year lists every asset bought by the end of that year:
+description and class, the day it was bought and put into use, the cost in RON (and in its currency,
+with the rate), the useful life, the first and last month of depreciation, the depreciation of that
+year, its deductible part (with the share when it is under 100%), what is depreciated by the end of
+that year and what is left. The total line has the year's depreciation and its deductible part, which
+is what the Overview deducts. Each asset has *Edit* and *Delete* buttons and a 📎 link for its proof.
+
+**Editing** an asset keeps its conversion, useful life and share unless you change them, and checks
+the threshold and the class's range again only for what you change. Deleting it deletes its proof.
 
 ### Invoicing
 
@@ -247,8 +298,8 @@ The tab has five parts:
     the CNP (13 digits, its check digit is checked too);
   - a client abroad needs a VAT or tax number of 4–20 letters and digits; an EU VAT number's
     country prefix must be the client's country (`DE…` for Germany, `EL…` for Greece);
-  - the email and phone must be valid; one firm can't be in the list twice (`RO14399840` and
-    `14399840` are the same firm);
+  - the email and phone must be valid; one firm can't be in the list twice (`RO35792469` and
+    `35792469` are the same firm);
   - characters the invoice can't print, such as emoji, are refused (here and in products and notes).
 - **Products & services**: name (each name once), description (optional, printed under the
   name), unit (hour, day, week, month, piece, service, project, page, word, km, license,
@@ -394,6 +445,9 @@ What it does not do (see the intended limits in the tests):
     changed.
 - **Tax values per year:** a read-only table of what `settings.json` contains for each offered
   year.
+- **Fixed assets and deductible shares per year:** for each offered year, the fixed-asset
+  threshold, the asset classes with their useful lives, whether those values are checked (or which
+  earlier year they come from, or what is wrong with them), and the deductible-share presets.
 - **CAEN list** and **Exchange rates:** which files are used and what they contain.
 
 ## How the taxes are calculated
@@ -403,7 +457,7 @@ For each calendar year, with MW = the minimum wage for that year:
 | Item | Rule |
 |------|------|
 | Gross income | sum of the invoices received in the year, in RON: by date of payment and at that day's rate when given, otherwise by invoice date. Credit notes count the same way, as negative amounts: by the date of the refund, otherwise by their own date |
-| Net income | gross income − deductible expenses |
+| Net income | gross income − deductible expenses. The deductible expenses of a year are the deductible share of each expense paid that year plus that year's depreciation of fixed assets (see [Fixed assets and deductible shares](#fixed-assets-and-deductible-shares)) |
 | CAS (pension), 25% | net income under 12 × MW: **0**; from 12 × MW up to just under 24 × MW: 25% of **12 × MW**; from 24 × MW: 25% of **24 × MW** |
 | CASS (health), 10% | 10% of net income, with the base kept between a floor (6 × MW) and a ceiling (60 × MW for 2025, 72 × MW for 2026). Without a salaried job, a low or negative net income still pays CASS on the floor. With a salaried job that year, the floor is dropped. |
 | Taxable income | net income − CAS − CASS, not below 0 |
@@ -418,6 +472,61 @@ with disabilities. Check the final figures for Declarația unică with your acco
 
 The tax rules count foreign-currency income at the BNR rate of the day the money was received,
 which is why the date of payment, when given, decides both the year and the rate.
+
+### Fixed assets and deductible shares
+
+Existing expenses count exactly as before: every expense entered before deductible shares existed is
+100% deductible, and nothing becomes a fixed asset unless you add it or move it to Assets.
+
+**Fixed assets.** Something bought for the PFA that costs **more than** the fixed-asset threshold
+of the year it was bought (2.500 lei in the delivered settings) and is used for more than a year,
+such as a laptop or a car, is a fixed asset. It is not deducted in the year it was paid. Its cost is
+deducted by straight-line depreciation over its useful life:
+
+- Each asset has a class (computers, cars, furniture…) from `settings.json`, and its useful life is
+  chosen in whole years within that class's official range. The form starts at the shortest.
+- Depreciation starts in **the month after** the asset is put into use, with the same amount each
+  month. Each year deducts the months that fall in it.
+- Rounding: what has been depreciated by the end of a year is the cost × the months so far ÷ all
+  the months, rounded to the ban; each year deducts the difference from the year before. The years
+  always add up exactly to the cost, and the last year takes what is left.
+- The cost is converted to RON at the rate of the day it was bought, like an expense.
+- Example: a laptop of 6.000 lei put into use on 15 March 2025, with a useful life of 3 years
+  (36 months, 166,67 lei a month), is depreciated from April 2025 to March 2028:
+  2025: 1.500,00 (9 months), 2026: 2.000,00, 2027: 2.000,00, 2028: 500,00 (3 months).
+- Something costing 2.500 lei or less is not a fixed asset. The register refuses it and points to
+  Expenses, where it is deducted in full. An expense above the threshold is still saved, with a
+  note that it may be a fixed asset; *Move to assets* turns it into one (it asks first, keeps the
+  expense's date, amount, exchange rate, share and proof, and then removes the expense).
+- Each asset keeps the useful life and share it was entered with. The threshold and the class's
+  range are checked when it is added (and again only if its cost, date, class or useful life is
+  changed), so changing `settings.json` later never changes assets already entered.
+- A year that has only depreciation (no invoices or expenses) is offered in the year picker,
+  until the current year. Later years of depreciation are not shown before they come.
+- Selling or scrapping an asset before the end of its useful life is not recorded yet (see the
+  intended limits).
+
+**VAT.** Enter what you paid. For a PFA that is not registered for VAT, like this one, that is the
+price with VAT, and the VAT is part of the cost. A VAT payer would enter the cost without the VAT it
+can deduct; the tracker does not work that out.
+
+**Deductible shares.** An expense or an asset used partly for the PFA is deductible only for that
+share, for example a car used 50% for the business. Every expense and asset stores its own share, a
+percentage from 1 to 100 (at most two decimals):
+
+- A new expense in a category listed under `deductible_categories` in `settings.json` starts with
+  that category's share (matched without regard to case or extra spaces). A share typed in wins.
+- Changing an expense keeps its share unless another one is typed in. Expenses entered before
+  shares existed are all 100%, whatever their category, so their totals stay exactly as they were.
+- The deductible part of each expense is rounded to the ban on its own. At 100% it is the amount
+  itself.
+- For an asset, the share applies to its cost, and that deductible cost is depreciated as above:
+  a car of 80.000 lei used 50% depreciates 40.000 lei.
+- Only percentage shares are applied. Other limits are not (see the intended limits): protocol
+  expenses at 2% of their base, the 400 EUR a year caps on voluntary pension and private health
+  insurance, and the 1.500 lei a month cap on the depreciation of a car.
+
+Confirm the threshold, the useful lives and the shares with your accountant.
 
 ## Files you can edit
 
@@ -444,7 +553,18 @@ is never replaced; the error says what is wrong with it.
       "income_tax_rate": 0.10,
       "has_salary": false,
       "checked": false,
-      "note": "…"
+      "note": "…",
+      "fixed_assets": {
+        "threshold": 2500,
+        "classes": {
+          "computers": { "label": "Computers and peripherals", "code": "2.2.9", "min_years": 2, "max_years": 4 },
+          "cars": { "label": "Cars", "code": "2.3.2.1.1", "min_years": 4, "max_years": 6 },
+          "furniture": { "label": "Furniture", "code": "3.1.1", "min_years": 9, "max_years": 15 }
+        },
+        "checked": false,
+        "note": "…"
+      },
+      "deductible_categories": { "Car (mixed use)": 50 }
     }
   }
 }
@@ -460,6 +580,8 @@ is never replaced; the error says what is wrong with it.
 | `has_salary` | salaried job that year: set for the current year by the *I have a salaried job* checkbox, and for earlier years by the *Earlier years* list; never copied from another year |
 | `checked` | set to `true` once you have confirmed the values against an official source; until then the Overview shows a warning |
 | `note` | free text shown on the Overview |
+| `fixed_assets` | optional: `threshold` (RON; an asset must cost more), `classes` (each with a `label`, the catalogue `code` and the useful-life range `min_years`–`max_years`, in whole years), its own `checked` and `note`. Only adding fixed assets needs it: without it the taxes are worked out as usual and the register says the values are missing. A year without it uses the latest earlier year's |
+| `deductible_categories` | optional: expense categories with their deductible share in percent (`50` = 50%, not `0.5`), filled in for new expenses in that category. A year without it uses the latest earlier year's |
 
 To add a year, copy a year block and change the values. A year that isn't in the file uses the
 most recent earlier year's values, and the Overview warns about it.
@@ -467,6 +589,8 @@ most recent earlier year's values, and the Overview warns about it.
 The 2025 and 2026 values were entered from memory, without an official source to check against,
 and are marked `"checked": false`. The 2026 minimum wage (4050, assuming the rise to 4325 only
 starts on 1 July 2026) and the 2026 CASS ceiling (72 minimum wages) especially need confirming.
+So do the fixed-asset values (the 2.500 lei threshold and the useful-life ranges and codes from the
+Catalogue of normal useful lives, HG 2139/2004), which have their own `"checked": false`.
 
 ### `rates.csv` — exchange rates
 
@@ -528,7 +652,7 @@ pfa-tracker/
 │   └── sample_invoices.csv   made-up invoices to try the import
 ├── data/
 │   ├── pfa.sqlite        your invoices and expenses
-│   ├── attachments/      proofs: invoices/ (<number>_<client>) and expenses/ (<id>_<file name>)
+│   ├── attachments/      proofs: invoices/ (<number>_<client>), expenses/ and assets/ (<id>_<file name>)
 │   ├── backups/          safety copies made before a restore
 │   └── server.log        the app's log
 ├── tests/                the automated tests and the report maker (see below)
@@ -544,12 +668,14 @@ pfa-tracker/
 │   ├── backup.py         the backup zip: making, checking and restoring it
 │   ├── settings.py       settings.json, firm details, CUI check
 │   ├── caen.py           reading caen_codes.xlsx, income tax exclusion
-│   ├── taxes.py          CAS, CASS and income tax calculation
+│   ├── taxes.py          the yearly totals, CAS, CASS and income tax calculation
+│   ├── assets.py         fixed assets: the threshold, useful lives and the depreciation schedule
+│   ├── deductible.py     deductible shares of expenses and assets, and the category presets
 │   ├── formatting.py     number formatting for the pages (12.345,67)
 │   ├── services.py       everything the app can do, shared by both front ends
 │   ├── web.py            the browser front end (FastAPI routes and pages)
 │   └── desktop/          the desktop front end (Qt): one file per tab
-├── templates/            HTML pages: base (layout and tabs), overview, income, expenses, invoicing_*, settings
+├── templates/            HTML pages: base (layout and tabs), overview, income, expenses, expense_move, assets, invoicing_*, settings
 ├── static/style.css      the look of the pages
 └── static/invoicing.js   live totals and extra lines on the New invoice page, and the credit note form
 ```
@@ -646,6 +772,7 @@ the list of intended limits.
 | `tests/test_rates.py` | both rates layouts, the weekend fallback, the 10-day limit, rounding, broken and missing files |
 | `tests/test_taxes.py` | CAS and CASS at every band edge to the cent, salaried job, settings fallback, CAEN exclusion windows, damaged settings, absurd values, the CUI check |
 | `tests/test_import.py` | CSV layouts and Romanian headers, duplicates, payment dates, every kind of bad row, binary junk, 500 columns, 10.000 rows, upgrading an old database |
+| `tests/test_web_assets.py` | the browser version's fixed assets and shares: the Assets tab between Expenses and Invoicing, its form and classes, the register (the 6.000 lei laptop month by month, other currencies, shares, years with only an asset), refusals at or below the threshold that keep the form, editing and deleting with proofs, tampered ids; on Expenses the share with its presets, the Deductible column and totals, the hint once and only with its own link, *Move to assets* asking first and moving only after *Yes*; the split on the Overview and the Depreciation column; the fixed-asset values on Settings; a laptop bought in EUR on a Saturday, an asset put into use on 31 December, deleting an asset moved from Expenses with its proof, and restoring a backup with assets |
 | `tests/test_web.py` | every tab; the year picker, the cookie and the fixed addresses (made-up years, tampered cookies, anything added to an address); invoices by hand and the payment-date rule; expenses; proofs (every type accepted when genuine, renamed/damaged/empty files refused, separate folders, unsafe names, 20 MB, path tricks); settings |
 | `tests/test_firm_and_proofs.py` | the Settings fields (Trade Register number, phone, email, IBAN, address, secondary CAEN codes) with valid and invalid values; the salaried-job checkbox and earlier years within the PFA's lifetime; invoice proof names; the same proof checks on both tabs using a real PDF (`tests/fixtures/invoice.pdf`) and damaged copies of it |
 | `tests/test_settings_edges.py` | earlier-year salaried marks survive a Trade Register typo and are never applied without being visible; a missing `settings.json` (and its folder) is made by the first save, a damaged one is never replaced |
@@ -656,7 +783,8 @@ the list of intended limits.
 | `tests/test_profiles_and_theme.py` | profiles: the first profile made from existing data, creating/renaming/deleting (with backup and confirmation), each profile seeing only its own data and proofs, one firm per profile, two browsers on two profiles, tampered profile cookies, a lost profile list rebuilt; themes: light/dark/custom per profile, unreadable or malformed colours refused, broken theme settings falling back |
 | `tests/test_desktop_profiles_theme.py` | the desktop app's theme (light/dark/custom restyles the whole window, unreadable colours refused, no fixed colours left in the code) and profiles (switcher, create/rename/delete, each profile's own data, the window keeping its profile when the browser switches) |
 | `tests/test_edit_and_buttons.py` | editing invoices and expenses in the browser (re-conversion, moving years, duplicates, proofs kept/renamed/replaced/removed, wrong edits refused), the row buttons, amounts written differently recognised as duplicates |
-| `tests/test_desktop_parity.py` | details where the desktop app must match the browser version: error colours, escaped text, CAEN exclusion details, typed settings kept, messages shown once |
+| `tests/test_desktop_parity.py` | details where the desktop app must match the browser version: error colours, escaped text, CAEN exclusion details, typed settings kept, messages shown once; and, for the same data entered partly in each, fixed assets and shares cell by cell for two years (the Overview's deductions, cards and all-years table, the Expenses list with its Deductible column, the asset register and its totals), the fixed-asset values on Settings, the hint, the move question and the refusal messages |
+| `tests/test_desktop_assets.py` | fixed assets and shares in the desktop app driven through its widgets: the Assets tab (classes and the shortest life, the 6.000 lei laptop, other currencies, shares, refusals that keep the form, editing, cancelling, deleting after a question, proofs, profiles), the share with its presets and the Deductible column on Expenses, the hint shown once with its button, *Move to assets* asking first and moving only after Yes (wrong details, expenses changed or deleted meanwhile), the Overview's breakdown and columns at full height, cards whose text starts to wrap keeping their full height (no value or line cut off), the fixed-asset values on Settings; and cases met in real use: a laptop bought in EUR on a Saturday, an asset put into use on 31 December, deleting an asset being edited or moved from Expenses with its proof, restoring a backup with assets (and one from before assets), and a restore ending an asset edit or a move in progress |
 | `tests/test_architecture.py` | both front ends go only through the shared core |
 | `tests/test_invoicing.py` | invoicing in the core: every client, product, series and VAT field with valid and invalid values (CUI and CNP check digits, foreign VAT numbers, duplicates, emoji, prices and quantities), numbering per series and in date order, numbers never reused, issuing into Income (amount without VAT, year and rate of the payment date), the PDF's contents, all-or-nothing on failures, a form sent twice, six invoices issued at once, backups and profiles |
 | `tests/test_web_invoicing.py` | the Invoicing tab of the browser version: every page and form, empty states, issuing and the PDF download, live totals, refused input kept in the form, tampered ids |
@@ -667,7 +795,8 @@ the list of intended limits.
 | `tests/test_packaging.py` | where the files are looked for from source and from the executable, first-start copies that never overwrite, and the launcher's options |
 | `tests/files.py` | real sample files (PDF, PNG, JPEG, GIF, WebP, XML) made on the fly for the proof checks |
 | `tests/test_edges.py` | rough edges found by attacking the app: tampered hidden form fields, ids beyond what SQLite can hold, dates before 2000, zero-byte proofs, non-ASCII year keys |
-| `tests/test_intended_limits.py` | **tests that fail on purpose.** Each one describes something the tracker deliberately does not do, written as if it did — US date order, advance invoices, editing in place, CAS opt-in… They are marked `xfail(strict=True)`, so the suite reports them as expected failures and would complain if one of them ever started passing. Run `python3 -m pytest tests/test_intended_limits.py -rx` to read the list with the reasons. |
+| `tests/test_assets.py` | fixed assets and deductible shares in the core: the 6.000 lei laptop example, depreciation starting the month after it is put into use and split across years, the years adding up to the cost to the ban, the threshold (strictly above, in other currencies too), useful lives within their class's range, damaged or missing values, assets keeping what they were entered with, shares on expenses and assets with category presets, the hint above the threshold, Move to assets (asked first, all or nothing), backups with and without assets, and existing expenses keeping exactly the totals they had |
+| `tests/test_intended_limits.py` | **tests that fail on purpose.** Each one describes something the tracker deliberately does not do, written as if it did — US date order, advance invoices, editing in place, CAS opt-in, selling or scrapping a fixed asset, protocol, 400 EUR and car depreciation caps… They are marked `xfail(strict=True)`, so the suite reports them as expected failures and would complain if one of them ever started passing. Run `python3 -m pytest tests/test_intended_limits.py -rx` to read the list with the reasons. |
 
 ## Your data, backups and moving to another computer
 
@@ -676,7 +805,7 @@ next time the app starts:
 
 - each profile's settings (firm details, salaried job, tax values, theme):
   `profiles/<id>/settings.json`
-- its invoices and expenses: `profiles/<id>/data/pfa.sqlite`
+- its invoices, expenses and fixed assets: `profiles/<id>/data/pfa.sqlite`
 - its proofs: `profiles/<id>/data/attachments/`
 - exchange rates and the CAEN list, shared by all profiles: `rates.csv` and `caen_codes.xlsx`
 
@@ -684,8 +813,8 @@ A profile's files belong together as one set: the invoices and expenses are thos
 its `settings.json`. A backup carries one profile, the one in use.
 
 **Download a backup:** on the Settings tab, *Download a backup* gives you one zip file named like
-`pfa-backup-RO12345678-2026-11-02-1030.zip`. It holds the settings, all invoices and expenses,
-the proofs, the rates file, the CAEN list and a small `manifest.json` that says which firm and
+`pfa-backup-RO12345678-2026-11-02-1030.zip`. It holds the settings, all invoices, expenses and
+fixed assets, the proofs, the rates file, the CAEN list and a small `manifest.json` that says which firm and
 when. Keep it somewhere safe (a USB stick, another disk).
 
 **Moving to another computer:** install the tracker there (copy the `pfa-tracker` folder and run
