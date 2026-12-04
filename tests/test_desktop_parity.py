@@ -15,12 +15,13 @@ from tracker.config import CAEN_PATH  # noqa: E402
 
 class ScriptedDialogs:
     def __init__(self):
-        self.files, self.answers = [], []
+        self.files, self.answers, self.asked = [], [], []
 
     def open_file(self, title, file_filter):
         return self.files.pop(0) if self.files else None
 
     def confirm(self, title, text):
+        self.asked.append((title, text))
         return self.answers.pop(0) if self.answers else False
 
     def open_path(self, path):
@@ -48,7 +49,7 @@ def win(qapp):
 
 
 def go_tab(win, name):
-    win.tabs.setCurrentIndex(["Overview", "Income", "Expenses", "Invoicing", "Settings"].index(name))
+    win.tabs.setCurrentIndex(["Overview", "Income", "Expenses", "Assets", "Invoicing", "Settings"].index(name))
     QtWidgets.QApplication.processEvents()
 
 
@@ -114,3 +115,116 @@ def test_a_message_is_shown_once_like_the_browser(win):
     assert win.message.isVisible() and win.message.text() == "Expense added."
     go_tab(win, "Overview")
     assert not win.message.isVisible()
+
+
+# Fixed assets and deductible shares: the same data shows the same figures and words in both versions
+
+from conftest import LAST_YEAR, csv_upload, sample_csv  # noqa: E402
+from test_assets import asset_values  # noqa: E402,F401  (a fixture)
+import test_desktop_assets as desk  # noqa: E402
+import test_web_assets as web  # noqa: E402
+
+TABS = ["Overview", "Income", "Expenses", "Assets", "Invoicing", "Settings"]
+
+
+def both_enter_the_same_data(win, client):
+    """Some of it typed in the browser, some in the desktop app."""
+    client.post("/income/import", files=csv_upload(sample_csv(LAST_YEAR)))
+    web.add_expense(client, description="Rent", amount="1000")
+    web.add_expense(client, description="Fuel", category="Car (mixed use)", amount="301")
+    desk.add_expense(win, description="Monitor", amount="3200", day=f"{LAST_YEAR}-05-07")
+    desk.add_expense(win, description="Software", amount="150", currency="EUR", share="80", day=f"{LAST_YEAR}-05-08")
+    web.add_asset(client)
+    desk.add_asset(win, description="Car", asset_class="cars", amount="16000", currency="EUR", life="5",
+                   bought=f"{LAST_YEAR}-06-10", in_use=f"{LAST_YEAR}-06-20", share="50")
+
+
+def desktop_page(win, year, tab):
+    win.choose_year(year)
+    desk.go_tab(win, tab)
+    win.refresh()
+
+
+@pytest.mark.parametrize("year_offset", [1, 0])
+def test_assets_and_shares_show_the_same_figures_in_both_versions(win, client, asset_values, year_offset):
+    both_enter_the_same_data(win, client)
+    year = str(int(YEAR) - year_offset)
+
+    # Overview: what is deducted, the net income, the cards, and all years
+    html = web.page(client, "/", year)
+    desktop_page(win, year, "Overview")
+    ov = win.overview
+    web_lines = web.rows(html, "deductions") + web.rows(html[html.index('id="deductions"'):])[:1]
+    assert desk.cells(ov.breakdown)[:6] == web_lines
+    for card in (ov.income_card, ov.expense_card, ov.net_card, ov.total_card):
+        assert f'<div class="val">{card.value.text()}</div>' in html
+    assert f"RON · expenses {ov.expense_card.sub.text().split('expenses ')[1]}" in html
+    all_years = html[html.index("<h3>All years</h3>"):]
+    assert desk.headers(ov.all_years) == web.headers(all_years)
+    assert desk.cells(ov.all_years) == web.rows(all_years)
+
+    # Expenses: the list with its Deductible column, and the card
+    html = web.page(client, "/expenses", year)
+    desktop_page(win, year, "Expenses")
+    tab = win.expenses
+    if tab.table.rowCount():
+        assert [r[:9] for r in desk.cells(tab.table, 9)] == [r[:9] for r in web.rows(html)]
+        assert desk.headers(tab.table)[:9] == web.headers(html)[:9]
+    else:                                               # both say there are none
+        assert tab.empty.text() == f"No expenses for {year}." and f'<div class="empty">{tab.empty.text()}</div>' in html
+    assert f'id="deductible-total">{tab.total_card.value.text()}<' in html
+    assert tab.total_card.sub.text() in html
+
+    # Assets: the register and its totals
+    html = web.page(client, "/assets", year)
+    desktop_page(win, year, "Assets")
+    tab = win.assets
+    assert [r[:9] for r in desk.cells(tab.table, 9)] == [r[:9] for r in web.rows(html, "register")]
+    assert desk.headers(tab.table)[:9] == web.headers(html, "register")[:9]
+    assert f'id="depreciation-total">{tab.depreciation_card.value.text()}<' in html
+    assert tab.depreciation_card.sub.text() in html
+    web_total = web.rows(html, "register", "tfoot")[0]
+    assert f"depreciation {web_total[1]} RON · deductible {web_total[2]} RON" in tab.total.text()
+
+
+def test_the_fixed_asset_values_are_the_same_on_both_settings_pages(win, client, asset_values, settings_path):
+    from test_assets import FIXED_ASSETS, set_year_values
+    web.add_expense(client, amount="10")
+    set_year_values(settings_path, YEAR, fixed_assets={"threshold": -1}, deductible_categories={"Car": 0.5})
+    set_year_values(settings_path, LAST_YEAR, fixed_assets={**FIXED_ASSETS, "checked": True})
+    html = web.page(client, "/settings")
+    desk.go_tab(win, "Settings")
+    desktop = [[c for c in row if c] for row in desk.cells(win.settings.asset_table)]
+    assert desktop == [[c for c in row if c] for row in web.rows(html, "asset-values")]
+
+
+def test_the_hint_and_the_move_question_have_the_same_words(win, client, asset_values):
+    web.add_expense(client, amount="3000")
+    html = web.page(client, "/expenses")
+    web_hint = web.re.search(r'id="hint">(.*?) <a', html).group(1)
+    desk.go_tab(win, "Expenses")
+    win.choose_year(LAST_YEAR)
+    desk.buttons(win.expenses.table, 0)["Edit"].click()
+    win.expenses.add_button.click()                     # saved again as it is: the same hint
+    assert win.hint_text.text() == web_hint and win.hint_button.isVisible()
+
+    fields = {"description": "Laptop", "asset_class": "computers", "in_use_date": f"{LAST_YEAR}-05-15",
+              "useful_life_years": "3", "deductible_share": "100"}
+    web_question = web.htmllib.unescape(client.post("/expenses/1/move", data={**fields, "action": "ask"}).text)
+    panel = desk.open_move(win)
+    desk.fill_move(panel)
+    panel.ask_button.click()                            # answered no
+    question = win.dialogs.asked[-1][1]
+    assert f"<p>{question}</p>" in web_question
+
+
+@pytest.mark.parametrize("changes, web_changes", [
+    ({"amount": "2500"}, {"amount": "2500"}),
+    ({"life": "5"}, {"useful_life_years": "5"}),
+    ({"share": "0"}, {"deductible_share": "0"}),
+])
+def test_refused_assets_get_the_same_message_in_both(win, client, asset_values, changes, web_changes):
+    r = web.add_asset(client, **web_changes)
+    web_error = web.re.search(r'<div class="msg err">(.*?)</div>', web.htmllib.unescape(r.text)).group(1)
+    desk.add_asset(win, **changes)
+    assert win.message.text() == web_error

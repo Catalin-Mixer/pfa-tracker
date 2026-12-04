@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_head, delete_button, edit_button, attachment_link %}
+{% block title %}Assets {{ year }} – PFA tax tracker{% endblock %}
+{% block content %}
+{{ page_head("Assets " ~ year, "assets", year, years) }}
+{% set cl = classes %}
+
+<div class="top">
+  <div class="card accent"><div class="lbl">Depreciation {{ year }}</div><div class="val" id="depreciation-total">{{ depreciation|money }}</div><div class="sub">RON deducted in {{ year }}{% if depreciation_full != depreciation %} · {{ depreciation_full|money }} before the deductible shares{% endif %}</div></div>
+  <div class="card"><div class="lbl">Fixed assets</div><div class="val">{{ assets|length }}</div><div class="sub">bought by the end of {{ year }}</div></div>
+  <div class="box small muted">Something bought for the PFA that costs more than the fixed-asset threshold and is used for more than a year is a fixed asset. It is not deducted when it is paid: its cost is deducted by straight-line depreciation over its useful life, starting the month after it is put into use. Anything cheaper is an <a href="/expenses">expense</a>.</div>
+</div>
+
+<form class="box" method="post" action="{{ '/assets/' ~ editing.id ~ '/edit' if editing else '/assets' }}" enctype="multipart/form-data" style="margin-top:14px" id="asset-form">
+  <h3>{{ 'Edit fixed asset' if editing else 'Add a fixed asset' }}</h3>
+  {% if cl.error %}<div class="msg err" id="asset-values-missing">Fixed-asset values for {{ cl.year }}: {{ cl.error }}. Assets cannot be added until they are there.</div>{% endif %}
+  <div class="row wrap">
+    <div style="flex:2 1 220px"><label for="as-desc">Description</label><input id="as-desc" name="description" value="{{ form.description or '' }}" placeholder="e.g. laptop, car, desk" required></div>
+    <div style="flex:1 1 260px"><label for="as-class">Class</label>
+      <select id="as-class" name="asset_class" required>
+        <option value="" {{ 'selected' if not form.asset_class }}>Choose…</option>
+        {% for c in cl.classes %}<option value="{{ c.key }}" data-min="{{ c.min_years }}" data-max="{{ c.max_years }}" {{ 'selected' if form.asset_class == c.key }}>{{ c.label }}{% if c.code %} ({{ c.code }}){% endif %} · {{ c.min_years }}–{{ c.max_years }} years</option>{% endfor %}
+        {% if editing and form.asset_class and form.asset_class not in cl.classes|map(attribute='key')|list %}<option value="{{ form.asset_class }}" selected>{{ editing.class_label }}</option>{% endif %}
+      </select></div>
+    <div style="flex:0 0 165px"><label for="as-date">Bought on</label><input id="as-date" type="date" name="date" value="{{ form.date or '' }}" max="{{ today }}" required></div>
+    <div style="flex:0 0 165px"><label for="as-in-use">Put into use on</label><input id="as-in-use" type="date" name="in_use_date" value="{{ form.in_use_date or '' }}" min="{{ form.date or '' }}" max="{{ today }}" required></div>
+  </div>
+  <div class="row wrap" style="margin-top:8px">
+    <div style="flex:0 0 130px"><label for="as-amount">Cost</label><input id="as-amount" name="amount" value="{{ form.amount or '' }}" placeholder="6.000,00" required></div>
+    <div style="flex:0 0 95px"><label for="as-cur">Currency</label>
+      <select id="as-cur" name="currency">{% for c in currencies %}<option {{ 'selected' if (form.currency or 'RON') == c }}>{{ c }}</option>{% endfor %}
+      {% if form.currency and form.currency not in currencies %}<option selected>{{ form.currency }}</option>{% endif %}</select></div>
+    <div style="flex:0 0 140px"><label for="as-life">Useful life (years)</label><input id="as-life" type="number" name="useful_life_years" value="{{ form.useful_life_years or '' }}" placeholder="shortest" min="1" step="1"></div>
+    <div style="flex:0 0 130px"><label for="as-share">Deductible share</label><input id="as-share" name="deductible_share" value="{{ form.deductible_share or '' }}" placeholder="100" inputmode="decimal"></div>
+    <div style="flex:1 1 200px"><label for="as-file">{% if editing and editing.attachment %}Replace the proof <span class="muted">(optional)</span>{% else %}Proof <span class="muted">(optional: PDF or image)</span>{% endif %}</label><input id="as-file" type="file" name="attachment" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.xml"></div>
+    <div style="flex:0 0 auto;align-self:flex-end">{% if editing %}<button type="submit">Save changes</button> <a class="button secondary" href="/assets">Cancel</a>{% else %}<button type="submit">Add asset</button>{% endif %}</div>
+  </div>
+  {% if editing and editing.attachment %}<label class="check small" style="margin-top:8px"><input type="checkbox" name="remove_proof" value="1"> Remove the current proof ({{ download_name("assets", editing.attachment) }})</label>{% endif %}
+  <div class="small muted" style="margin-top:6px">
+    {% if not cl.error %}Threshold for {{ cl.year }}: more than {{ cl.threshold|money }} RON{% if cl.source != cl.year %} (the {{ cl.source }} values){% endif %}{% if not cl.checked %} <span class="warn">— not yet checked against an official source</span>{% endif %}. {% endif %}
+    The cost is what you paid (with VAT, for a PFA that is not registered for VAT), converted at the rate of the day it was bought. The useful life is chosen in whole years within the class's range; left empty, the shortest. Deductible share: the percentage used for the PFA (a car used half for the business: 50).
+    {% if editing %}The asset keeps its conversion, useful life and share unless you change them; the threshold and the class's range are checked again only for what you change.{% endif %}
+  </div>
+</form>
+
+<h3>Register {{ year }}</h3>
+{% if assets %}
+<div class="table-wrap"><table id="register" class="register">
+  <thead><tr><th>Description</th><th>Bought / in use</th><th class="n">Cost (RON)</th><th class="n">Life</th><th>Months</th><th class="n">Depreciation {{ year }}</th><th class="n">Deductible {{ year }}</th><th class="n">Depreciated by end of {{ year }}</th><th class="n">Left</th><th></th><th></th></tr></thead>
+  <tbody>
+  {% for a in assets %}
+    <tr class="{{ 'editing' if editing and editing.id == a.id }}"><td>{{ a.description }}<div class="small muted">{{ a.class_label }}{% if a.class_code %} ({{ a.class_code }}){% endif %}{% if a.moved_from %} · moved from Expenses{% endif %}</div></td>
+      <td class="d">{{ a.date }}<div class="small muted">in use {{ a.in_use_date }}</div></td>
+      <td class="n">{{ a.amount_ron|money }}{% if a.currency != 'RON' %}<div class="small muted">{{ a.amount|money }} {{ a.currency }} × {{ a.rate|rate }}</div>{% endif %}</td>
+      <td class="n">{{ a.useful_life_years }} years</td><td class="d">{{ a.first }}<div class="small muted">to {{ a.last }}</div></td>
+      <td class="n">{{ a.year_full|money }}</td>
+      <td class="n">{{ a.year_deductible|money }}{% if a.deductible_share != '100' %} <span class="small muted">({{ a.share_display }})</span>{% endif %}</td>
+      <td class="n">{{ a.accumulated|money }}</td><td class="n">{{ a.remaining|money }}</td>
+      <td>{{ attachment_link("/assets/" ~ a.id ~ "/attachment", a.attachment, "assets") }}</td>
+      <td class="actions">{{ edit_button("/assets/" ~ a.id ~ "/edit") }}{{ delete_button("/assets/" ~ a.id ~ "/delete", "asset") }}</td></tr>
+  {% endfor %}
+  </tbody>
+  <tfoot><tr><td colspan="5">Total {{ year }}</td><td class="n">{{ depreciation_full|money }}</td><td class="n">{{ depreciation|money }}</td><td></td><td></td><td></td><td></td></tr></tfoot>
+</table></div>
+<p class="small muted">Months = the first and the last month of depreciation: it starts the month after the asset is put into use, with the same amount each month, and each year deducts its months. Deductible = the depreciation that counts in {{ year }}, with the share when it is less than 100%. Depreciated by end of {{ year }} and Left are of the whole cost. 📎 downloads the proof.</p>
+{% else %}
+<div class="empty">No fixed assets bought by the end of {{ year }}.</div>
+{% endif %}
+<script>
+  // choosing a class fills in the shortest useful life of its range; use can't start before the purchase
+  document.getElementById("as-class").addEventListener("change", function () {
+    var o = this.options[this.selectedIndex], life = document.getElementById("as-life");
+    if (o.dataset.min) { life.min = o.dataset.min; life.max = o.dataset.max; life.value = o.dataset.min; }
+  });
+  document.getElementById("as-date").addEventListener("change", function () {
+    var inUse = document.getElementById("as-in-use");
+    inUse.min = this.value;
+    if (!inUse.value) { inUse.value = this.value; }
+  });
+</script>
+{% endblock %}

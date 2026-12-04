@@ -11,7 +11,7 @@ from conftest import TODAY, YEAR
 from tracker import config, services
 
 PAGES = ["/invoicing", "/invoicing/issued", "/invoicing/clients", "/invoicing/products", "/invoicing/series"]
-CLIENT = {"name": "Țară Soft SRL — «Ünïcödé»", "tax_id": "RO 14399840", "reg_number": "J40/1234/2020",
+CLIENT = {"name": "Țară Soft SRL — «Ünïcödé»", "tax_id": "RO 35792469", "reg_number": "J40/1234/2020",
           "address": "Bd. Unirii 10, bl. 3", "city": "București", "country": "RO", "email": "billing@tara.ro",
           "phone": "+40 721 000 000"}
 DE_CLIENT = {"name": "Acme GmbH", "tax_id": "DE123456789", "address": "Hauptstraße 5", "city": "Berlin",
@@ -102,7 +102,7 @@ def test_a_client_is_added_listed_edited_and_deleted(client):
     assert r.status_code == 303 and r.headers["location"] == "/invoicing/clients"
     assert "added" in flash(r)["message"]
     page = client.get("/invoicing/clients").text
-    assert "Țară Soft SRL — «Ünïcödé»" in page and "RO14399840" in page and "J40/1234/2020" in page
+    assert "Țară Soft SRL — «Ünïcödé»" in page and "RO35792469" in page and "J40/1234/2020" in page
     assert "București</td><td>Romania" in page and "billing@tara.ro" in page
     assert '<a class="button secondary" href="/invoicing/clients/1/edit">Edit</a>' in page
     assert "return confirm('Delete this client?')" in page

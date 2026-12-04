@@ -21,7 +21,7 @@
   <h3>{{ 'Edit client' if editing else 'Add a client' }}</h3>
   <div class="row wrap">
     <div style="flex:2 1 260px"><label for="cl-name">Name</label><input id="cl-name" name="name" value="{{ form.name or '' }}" placeholder="e.g. Carpathia Soft SRL" required></div>
-    <div style="flex:1 1 170px"><label for="cl-tax">CUI / tax ID</label><input id="cl-tax" name="tax_id" value="{{ form.tax_id or '' }}" placeholder="e.g. RO14399840" required></div>
+    <div style="flex:1 1 170px"><label for="cl-tax">CUI / tax ID</label><input id="cl-tax" name="tax_id" value="{{ form.tax_id or '' }}" placeholder="e.g. RO35792469" required></div>
     <div style="flex:1 1 170px"><label for="cl-reg">Trade register no. <span class="muted">(optional)</span></label><input id="cl-reg" name="reg_number" value="{{ form.reg_number or '' }}" placeholder="e.g. J40/1234/2020"></div>
   </div>
   <div class="row wrap">

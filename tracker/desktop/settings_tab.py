@@ -187,6 +187,13 @@ class SettingsTab(QScrollArea):
         self.tax_note = label("", "muted")
         box.addWidget(self.tax_note)
 
+        box.addWidget(label("Fixed assets and deductible shares per year", "pageTitle"))
+        self.asset_table = table(["Year", "Fixed-asset threshold", "Asset classes and useful lives", "Status",
+                                  "Deductible-share presets"], {1}, stretch=2)
+        box.addWidget(self.asset_table)
+        self.asset_note = label("", "muted")
+        box.addWidget(self.asset_note)
+
         info = QHBoxLayout()
         self.caen_info, self.rates_info = label(""), label("")
         self.caen_info.setTextFormat(Qt.TextFormat.PlainText)
@@ -216,8 +223,8 @@ class SettingsTab(QScrollArea):
         buttons.addWidget(self.restore_button)
         buttons.addStretch(1)
         dbox.addLayout(buttons)
-        dbox.addWidget(label("A backup is one zip file with the settings, all invoices and expenses, the proofs, the rates file and\n"
-                             "the CAEN list — the same file the browser version makes and reads. Restoring replaces everything\n"
+        dbox.addWidget(label("A backup is one zip file with the settings, all invoices, expenses and fixed assets, the proofs, the\n"
+                             "rates file and the CAEN list — the same file the browser version makes and reads. Restoring replaces everything\n"
                              "here (this profile only); a copy of the current state is saved in the profile's data/backups/ first.", "muted", wrap=False))
         box.addWidget(data)
 
@@ -300,6 +307,7 @@ class SettingsTab(QScrollArea):
                 fill_row(self.tax_table, i, [y["year"], y["error"]], warn={1})
         self.tax_table.setFixedHeight(self.tax_table.horizontalHeader().height() + 32 * max(len(rows), 1) + 6)
         self.tax_note.setText(f"These values are edited in {v['settings_path']} (see the README).")
+        self.show_asset_values(v)
         for note in (self.cui_note, self.register_note, self.caen_note, self.secondary_note, self.earlier_title, self.earlier_note):
             note.setVisible(bool(note.text()))
         for form, note in ((self.firm_form, self.cui_note), (self.firm_form, self.register_note),
@@ -319,13 +327,38 @@ class SettingsTab(QScrollArea):
         self.data_info.setText(
             "Everything you enter is saved on this computer the moment you save it, and is there again the next time\n"
             "the app starts — in either version, browser or desktop, which share the same files:\n"
-            f"• settings: {v['settings_path']}\n• invoices and expenses: {v['db_path']}"
-            + (f" ({c['invoices']} invoice(s), {c['expenses']} expense(s))" if c else "")
+            f"• settings: {v['settings_path']}\n• invoices, expenses and fixed assets: {v['db_path']}"
+            + (f" ({c['invoices']} invoice(s), {c['expenses']} expense(s)"
+               + (f", {c['assets']} fixed asset(s)" if c.get("assets") else "") + ")" if c else "")
             + f"\n• proofs: {v['data_dir']}/attachments/")
         if not shown_again:
             self.refresh_theme()
         self.refresh_profiles()
         self.fit_height()
+
+    def show_asset_values(self, v: dict) -> None:
+        """The fixed-asset values and deductible-share presets of each offered year, as in the browser."""
+        rows = v["asset_years"]
+        self.asset_table.clearSpans()
+        self.asset_table.setRowCount(len(rows))
+        for i, y in enumerate(rows):
+            presets = (y["presets_error"] or "\n".join(y["presets_text"]) or services.NO_PRESETS)
+            warn = {4} if y["presets_error"] else set()
+            if y["error"]:
+                self.asset_table.setSpan(i, 1, 1, 3)
+                fill_row(self.asset_table, i, [y["year"], y["error"], "", "", presets], warn={1} | warn)
+            else:
+                fill_row(self.asset_table, i, [y["year"], y["threshold_text"], "\n".join(y["classes_text"]), y["status"],
+                                               presets], {1}, warn=({3} if y["status"] != "checked" else set()) | warn)
+        self.asset_table.resizeRowsToContents()
+        height = self.asset_table.horizontalHeader().height() + 6
+        height += sum(self.asset_table.rowHeight(i) for i in range(len(rows))) or 32
+        self.asset_table.setFixedHeight(height)
+        self.asset_note.setText("A fixed asset must cost more than the threshold of the year it was bought; its useful "
+                                "life is chosen within its class's range. These values and the presets are the "
+                                f"fixed_assets and deductible_categories blocks of each year in {v['settings_path']} "
+                                "(see the README). Each asset keeps what it was entered with, so changing them later "
+                                "never changes assets already entered.")
 
     def refresh_theme(self) -> None:
         look = services.theme_view(APP)
@@ -558,7 +591,7 @@ class SettingsTab(QScrollArea):
         if not path:
             return
         confirmed = self.window.dialogs.confirm(
-            "Restore a backup", "Everything here (settings, invoices, expenses, proofs, clients, products, series, rates, CAEN list) will be replaced "
+            "Restore a backup", "Everything here (settings, invoices, expenses, fixed assets, proofs, clients, products, series, rates, CAEN list) will be replaced "
             "by the backup's content. A copy of the current state is saved first. Continue?")
         if not confirmed:
             self.window.show_outcome(services.Outcome(False, error="Not restored: you chose not to replace the data here."))
@@ -567,6 +600,8 @@ class SettingsTab(QScrollArea):
         if outcome.ok:                                # the entries being edited may not exist any more
             self.window.income.reset_form()
             self.window.expenses.end_edit()
+            self.window.expenses.mover.end()          # ids are given out again: the same id may now be another
+            self.window.assets.end_edit()             # expense or asset, which the form would then change
             self.window.invoicing.reset_forms()       # a chosen client or product may now be another one
         self.window.after_action(outcome)
         self.refresh()

@@ -34,6 +34,27 @@ CREATE TABLE IF NOT EXISTS expenses (
     rate_date   TEXT NOT NULL,
     amount_ron  TEXT NOT NULL,
     attachment  TEXT NOT NULL DEFAULT '',      -- stored file name under data/attachments/expenses
+    created_at  TEXT NOT NULL,
+    deductible_share TEXT NOT NULL DEFAULT '100' -- percent of amount_ron that is deductible (see deductible.py)
+);
+-- Fixed assets (see assets.py): deducted by straight-line depreciation, not when paid
+CREATE TABLE IF NOT EXISTS assets (
+    id          INTEGER PRIMARY KEY,
+    description TEXT NOT NULL,
+    asset_class TEXT NOT NULL,                  -- key of its class in settings.json (fixed_assets.classes)
+    class_label TEXT NOT NULL,                  -- the class's name and catalogue code when it was entered
+    class_code  TEXT NOT NULL DEFAULT '',
+    date        TEXT NOT NULL,                  -- day it was bought: sets the rate and the threshold's year
+    in_use_date TEXT NOT NULL,                  -- day it was put into use: depreciation starts the month after
+    amount      TEXT NOT NULL,                  -- cost, as a decimal string
+    currency    TEXT NOT NULL,
+    rate        TEXT NOT NULL,
+    rate_date   TEXT NOT NULL,
+    amount_ron  TEXT NOT NULL,
+    useful_life_months INTEGER NOT NULL,        -- as chosen when it was entered
+    deductible_share TEXT NOT NULL DEFAULT '100',
+    moved_from  TEXT NOT NULL DEFAULT '',       -- "expense <id>" when it was moved from Expenses
+    attachment  TEXT NOT NULL DEFAULT '',       -- stored file name under data/attachments/assets
     created_at  TEXT NOT NULL
 );
 -- Invoicing (see invoicing.py): the profile's own lists, and the invoices generated from them
@@ -87,11 +108,13 @@ CREATE TABLE IF NOT EXISTS invoicing_settings (
 );
 """
 
+TABLES = ("invoices", "expenses", "assets")      # the records that have proofs
+
 # columns added after the first release; older databases get them on start
 ADDED_COLUMNS = {
     "invoices": [("payment_date", "TEXT NOT NULL DEFAULT ''"), ("income_date", "TEXT NOT NULL DEFAULT ''"),
                  ("attachment", "TEXT NOT NULL DEFAULT ''")],
-    "expenses": [("attachment", "TEXT NOT NULL DEFAULT ''")],
+    "expenses": [("attachment", "TEXT NOT NULL DEFAULT ''"), ("deductible_share", "TEXT NOT NULL DEFAULT '100'")],
     "issued_invoices": [("token", "TEXT NOT NULL DEFAULT ''"), ("kind", "TEXT NOT NULL DEFAULT 'invoice'"),
                         ("credits_id", "INTEGER NOT NULL DEFAULT 0")],
 }
@@ -155,6 +178,19 @@ def totals_by_year(table: str) -> tuple[dict[str, Decimal], dict[str, int]]:
     return sums, counts
 
 
+def expense_totals_by_year() -> tuple[dict[str, Decimal], dict[str, Decimal], dict[str, int]]:
+    """Per year: (expenses paid, their deductible part, how many). Each expense's deductible part is rounded on
+    its own (see deductible.deductible_part); at 100% it is the amount itself."""
+    from .deductible import deductible_part
+    paid, deductible, counts = defaultdict(Decimal), defaultdict(Decimal), defaultdict(int)
+    with connect() as con:
+        for r in con.execute("SELECT substr(date,1,4) y, amount_ron, deductible_share FROM expenses"):
+            paid[r["y"]] += Decimal(r["amount_ron"])
+            deductible[r["y"]] += deductible_part(r["amount_ron"], r["deductible_share"])
+            counts[r["y"]] += 1
+    return paid, deductible, counts
+
+
 def insert_invoice(con: sqlite3.Connection, row: dict) -> int | None:
     """Returns the new id, or None when the same invoice is already stored."""
     cur = con.execute(
@@ -189,21 +225,22 @@ def insert_expense(row: dict) -> int:
     with connect() as con:
         cur = con.execute(
             """INSERT INTO expenses
-               (date, description, category, amount, currency, rate, rate_date, amount_ron, created_at)
-               VALUES (:date, :description, :category, :amount, :currency, :rate, :rate_date, :amount_ron, :created_at)""",
-            {**row, "created_at": now()},
+               (date, description, category, amount, currency, rate, rate_date, amount_ron, deductible_share, created_at)
+               VALUES (:date, :description, :category, :amount, :currency, :rate, :rate_date, :amount_ron,
+                       :deductible_share, :created_at)""",
+            {"deductible_share": "100", **row, "created_at": now()},
         )
         return cur.lastrowid
 
 
 def get(table: str, row_id: int) -> sqlite3.Row | None:
-    assert table in ("invoices", "expenses")
+    assert table in TABLES
     with connect() as con:
         return con.execute(f"SELECT * FROM {table} WHERE id=?", (row_id,)).fetchone()
 
 
 def set_attachment(table: str, row_id: int, stored_name: str) -> None:
-    assert table in ("invoices", "expenses")
+    assert table in TABLES
     with connect() as con:
         con.execute(f"UPDATE {table} SET attachment=? WHERE id=?", (stored_name, row_id))
 
@@ -225,14 +262,41 @@ def update_expense(row_id: int, row: dict) -> None:
     with connect() as con:
         con.execute(
             """UPDATE expenses SET date=:date, description=:description, category=:category, amount=:amount,
-               currency=:currency, rate=:rate, rate_date=:rate_date, amount_ron=:amount_ron WHERE id=:id""",
+               currency=:currency, rate=:rate, rate_date=:rate_date, amount_ron=:amount_ron,
+               deductible_share=:deductible_share WHERE id=:id""",
             {**row, "id": row_id})
 
 
 def delete(table: str, row_id: int) -> sqlite3.Row | None:
     """Deletes a row and returns it (the caller removes its attachment and picks the year)."""
-    assert table in ("invoices", "expenses")
+    assert table in TABLES
     with connect() as con:
         row = con.execute(f"SELECT * FROM {table} WHERE id=?", (row_id,)).fetchone()
         con.execute(f"DELETE FROM {table} WHERE id=?", (row_id,))
     return row
+
+
+ASSET_COLUMNS = ("description", "asset_class", "class_label", "class_code", "date", "in_use_date", "amount", "currency",
+                 "rate", "rate_date", "amount_ron", "useful_life_months", "deductible_share")
+
+
+def list_assets() -> list[sqlite3.Row]:
+    """Every fixed asset, in the order they were put into use."""
+    with connect() as con:
+        return con.execute("SELECT * FROM assets ORDER BY in_use_date, id").fetchall()
+
+
+def insert_asset(row: dict, con: sqlite3.Connection | None = None) -> int:
+    values = {**{k: row[k] for k in ASSET_COLUMNS}, "moved_from": row.get("moved_from", ""), "created_at": now()}
+    sql = (f"INSERT INTO assets ({', '.join(ASSET_COLUMNS)}, moved_from, created_at) "
+           f"VALUES ({', '.join(':' + k for k in ASSET_COLUMNS)}, :moved_from, :created_at)")
+    if con is not None:
+        return con.execute(sql, values).lastrowid
+    with connect() as own:
+        return own.execute(sql, values).lastrowid
+
+
+def update_asset(row_id: int, row: dict) -> None:
+    with connect() as con:
+        con.execute(f"UPDATE assets SET {', '.join(f'{k}=:{k}' for k in ASSET_COLUMNS)} WHERE id=:id",
+                    {**{k: row[k] for k in ASSET_COLUMNS}, "id": row_id})

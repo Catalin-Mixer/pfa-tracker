@@ -179,6 +179,26 @@
 </table></div>
 <p class="small muted">These values are edited in <code>{{ settings_path }}</code> (see the README); reload the page to see changes.</p>
 
+<h3>Fixed assets and deductible shares per year</h3>
+<div class="table-wrap"><table id="asset-values">
+  <thead><tr><th>Year</th><th class="n">Fixed-asset threshold</th><th>Asset classes and useful lives</th><th>Status</th><th>Deductible-share presets</th></tr></thead>
+  <tbody>
+  {% for y in asset_years %}
+    <tr><td>{{ y.year }}</td>
+    {% if y.error %}
+      <td colspan="3" class="small warn">{{ y.error }}</td>
+    {% else %}
+      <td class="n">{{ y.threshold_text }}</td>
+      <td class="small">{{ y.classes_text|join('<br>'|safe) }}</td>
+      <td class="small">{% if y.status == 'checked' %}checked{% else %}<span class="warn">{{ y.status }}</span>{% endif %}</td>
+    {% endif %}
+      <td class="small">{% if y.presets_error %}<span class="warn">{{ y.presets_error }}</span>{% elif y.presets %}{{ y.presets_text|join('<br>'|safe) }}{% else %}<span class="muted">{{ no_presets }}</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<p class="small muted">A fixed asset must cost more than the threshold of the year it was bought; its useful life is chosen within its class's range. These values and the presets are the <code>fixed_assets</code> and <code>deductible_categories</code> blocks of each year in <code>{{ settings_path }}</code> (see the README). Each asset keeps what it was entered with, so changing them later never changes assets already entered.</p>
+
 <div class="grid2">
   <div>
     <h3>CAEN list</h3>
@@ -213,15 +233,15 @@
     <div>Everything you enter is saved on this computer the moment you save it, and is there again the next time the app starts:</div>
     <ul class="tight">
       <li>settings: <code>{{ settings_path }}</code></li>
-      <li>invoices and expenses: <code>{{ db_path }}</code>{% if counts %} ({{ counts.invoices }} invoice(s), {{ counts.expenses }} expense(s)){% endif %}</li>
+      <li>invoices, expenses and fixed assets: <code>{{ db_path }}</code>{% if counts %} ({{ counts.invoices }} invoice(s), {{ counts.expenses }} expense(s){% if counts.assets %}, {{ counts.assets }} fixed asset(s){% endif %}){% endif %}</li>
       <li>proofs: <code>{{ data_dir }}/attachments/</code></li>
     </ul>
-    <div style="margin-top:8px"><a href="/backup"><b>Download a backup</b></a> — one zip file with the settings, all invoices and expenses, the proofs, the rates file and the CAEN list.</div>
+    <div style="margin-top:8px"><a href="/backup"><b>Download a backup</b></a> — one zip file with the settings, all invoices, expenses and fixed assets, the proofs, the rates file and the CAEN list.</div>
     <div class="muted" style="margin-top:4px">Keep it somewhere safe, or copy it to another computer that has the tracker and restore it there.</div>
   </div>
   <form class="box small" method="post" action="/restore" enctype="multipart/form-data">
     <b>Restore a backup</b>
-    <div class="muted">Replaces everything here (settings, invoices, expenses, proofs, clients, products, series, rates, CAEN list) with the backup's content. A copy of the current state is saved in <code>{{ data_dir }}/backups/</code> first.</div>
+    <div class="muted">Replaces everything here (settings, invoices, expenses, fixed assets, proofs, clients, products, series, rates, CAEN list) with the backup's content. A copy of the current state is saved in <code>{{ data_dir }}/backups/</code> first.</div>
     <label for="restore-file">Backup file (.zip)</label>
     <input id="restore-file" type="file" name="file" accept=".zip,application/zip" required>
     <label class="check" style="margin-top:8px"><input type="checkbox" name="confirm" value="1"> I understand that everything here will be replaced</label>

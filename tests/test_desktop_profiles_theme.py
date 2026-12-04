@@ -102,7 +102,7 @@ def pwin(qapp, home):
 
 
 def go_tab(win, name):
-    win.tabs.setCurrentIndex(["Overview", "Income", "Expenses", "Invoicing", "Settings"].index(name))
+    win.tabs.setCurrentIndex(["Overview", "Income", "Expenses", "Assets", "Invoicing", "Settings"].index(name))
     QtWidgets.QApplication.processEvents()
 
 
@@ -483,7 +483,7 @@ def test_the_first_start_makes_one_profile_listed_in_the_header_and_in_settings(
 
 def test_each_profile_shows_only_its_own_firm_invoices_and_expenses(pwin, home):
     w = pwin
-    save_firm(w, "Alpha PFA", "RO14399840")
+    save_firm(w, "Alpha PFA", "RO35792469")
     assert shown(w) == "Settings saved." and "Alpha PFA" in w.firm_line.text()
     add_invoice(w, "Acme")
 
@@ -496,7 +496,7 @@ def test_each_profile_shows_only_its_own_firm_invoices_and_expenses(pwin, home):
     assert w.settings.inputs["name"].text() == "" and w.settings.inputs["cui"].text() == ""
     assert w.firm_line.text() == ""
     assert [r[0] for r in profile_rows(w)] == ["My PFA", "Beta"] and profile_rows(w)[1][5] == "in use"
-    assert profile_rows(w)[0][1:5] == ["Alpha PFA", "RO14399840", "1", "0"]
+    assert profile_rows(w)[0][1:5] == ["Alpha PFA", "RO35792469", "1", "0"]
     go_tab(w, "Income")
     assert w.income.table.rowCount() == 0 and w.year == YEAR
     add_expense(w, "Laptop")
@@ -534,10 +534,10 @@ def test_switching_profile_clears_what_was_typed_and_resets_the_year(pwin):
 
 def test_a_firm_belongs_to_one_profile_only(pwin):
     w = pwin
-    save_firm(w, "Alpha PFA", "RO14399840")
+    save_firm(w, "Alpha PFA", "RO35792469")
     w.dialogs.texts.append("Beta")
     w.settings.new_profile()
-    save_firm(w, "Copy", "14399840")
+    save_firm(w, "Copy", "35792469")
     assert "already belongs to the profile My PFA" in shown(w)
     assert w.settings.inputs["name"].text() == "Copy"          # the form is kept to be corrected
 

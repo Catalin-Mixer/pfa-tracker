@@ -18,7 +18,7 @@ from tracker.config import ATTACHMENTS_DIR, CAEN_PATH, DB_PATH, RATES_PATH, SETT
 
 def fill(client):
     """A small but complete set of data: settings, invoices (one with a proof), an expense with a proof."""
-    client.post("/settings", data={"name": "Popescu Ion PFA", "cui": "RO14399840", "caen_code": "6210", "caen_revision": "3",
+    client.post("/settings", data={"name": "Popescu Ion PFA", "cui": "RO35792469", "caen_code": "6210", "caen_revision": "3",
                                    "trade_register": f"F40/1234/{int(YEAR) - 3}", "iban": "RO49AAAA1B31007593840000",
                                    "salaried_now": "1", "salaried_years": [LAST_YEAR]})
     client.post("/income/import", files=csv_upload(sample_csv(LAST_YEAR)))
@@ -56,7 +56,7 @@ def test_everything_is_on_disk_and_still_there_after_a_restart(client):
     reopened = fresh_app()
     assert snapshot() == before
     html = reopened.get("/").text
-    assert "Popescu Ion PFA · CUI RO14399840 · CAEN 6210" in html and "4 invoice(s)" in html
+    assert "Popescu Ion PFA · CUI RO35792469 · CAEN 6210" in html and "4 invoice(s)" in html
     assert "Acme" in reopened.get("/income").text and "Desk" in reopened.get("/expenses").text
     assert 'value="RO49 AAAA 1B31 0075 9384 0000"' in reopened.get("/settings").text
     assert reopened.get("/income/4/attachment").content == PDF and reopened.get("/expenses/1/attachment").content == PNG
@@ -67,7 +67,7 @@ def test_settings_and_data_live_together_in_the_data_files(client):
     assert SETTINGS_PATH.is_file() and DB_PATH.is_file()
     with sqlite3.connect(DB_PATH) as con:
         assert con.execute("SELECT COUNT(*) FROM invoices").fetchone()[0] == 4
-    assert settings.firm()["cui"] == "RO14399840" and settings.has_salary(YEAR) and settings.has_salary(LAST_YEAR)
+    assert settings.firm()["cui"] == "RO35792469" and settings.has_salary(YEAR) and settings.has_salary(LAST_YEAR)
 
 
 def test_the_year_selection_survives_a_restart_too(client):
@@ -84,15 +84,15 @@ def test_backup_is_a_zip_with_everything_and_a_manifest(client):
     fill(client)
     r = client.get("/backup")
     assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
-    assert r.headers["content-disposition"].startswith('attachment; filename="pfa-backup-RO14399840-')
+    assert r.headers["content-disposition"].startswith('attachment; filename="pfa-backup-RO35792469-')
     z = zipfile.ZipFile(io.BytesIO(r.content))
     assert set(z.namelist()) == {"manifest.json", "pfa.sqlite", "settings.json", "rates.csv", "caen_codes.xlsx",
                                  "attachments/invoices/A-7_Acme.pdf", "attachments/expenses/1_bon.png"}
     m = json.loads(z.read("manifest.json"))
-    assert m["app"] == "pfa-tracker" and m["format"] == 1 and m["firm"] == {"name": "Popescu Ion PFA", "cui": "RO14399840"}
-    assert m["counts"] == {"expenses": 1, "invoices": 4, "attachments": 2}
+    assert m["app"] == "pfa-tracker" and m["format"] == 1 and m["firm"] == {"name": "Popescu Ion PFA", "cui": "RO35792469"}
+    assert m["counts"] == {"assets": 0, "expenses": 1, "invoices": 4, "attachments": 2}
     assert z.read("attachments/invoices/A-7_Acme.pdf") == PDF
-    assert json.loads(z.read("settings.json"))["firm"]["cui"] == "RO14399840"
+    assert json.loads(z.read("settings.json"))["firm"]["cui"] == "RO35792469"
 
 
 def test_backup_of_an_empty_tracker_still_works(client, settings_path):
@@ -117,7 +117,7 @@ def test_restore_on_another_computer_gives_the_same_data(client):
                     follow_redirects=False)
     assert r.status_code == 303
     page = client.get("/settings").text
-    assert "Backup restored: Popescu Ion PFA · RO14399840" in page and "4 invoice(s), 1 expense(s), 2 proof(s)" in page
+    assert "Backup restored: Popescu Ion PFA · RO35792469" in page and "4 invoice(s), 1 expense(s), 2 proof(s)" in page
     after = snapshot()
     assert after == before
     assert client.get("/income/4/attachment").content == PDF
@@ -240,7 +240,7 @@ def test_a_backup_from_another_firm_is_restored_but_named_in_the_message(client)
     client.post("/restore", files={"file": ("b.zip", bundle, "application/zip")}, data={"confirm": "1"},
                 follow_redirects=False)
     html = client.get("/settings").text
-    assert "Backup restored: Popescu Ion PFA · RO14399840" in html and "Popescu Ion PFA · CUI RO14399840" in html
+    assert "Backup restored: Popescu Ion PFA · RO35792469" in html and "Popescu Ion PFA · CUI RO35792469" in html
 
 
 def test_backup_is_consistent_while_the_app_is_in_use(client):

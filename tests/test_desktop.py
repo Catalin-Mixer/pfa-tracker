@@ -61,7 +61,7 @@ def win(qapp):
 
 
 def go_tab(win, name):
-    win.tabs.setCurrentIndex(["Overview", "Income", "Expenses", "Invoicing", "Settings"].index(name))
+    win.tabs.setCurrentIndex(["Overview", "Income", "Expenses", "Assets", "Invoicing", "Settings"].index(name))
     QtWidgets.QApplication.processEvents()
 
 
@@ -99,7 +99,7 @@ def fill_invoice(win, date, client="Acme", number="A-7", amount="100", currency=
 # The window
 
 def test_the_window_has_the_four_tabs_and_only_offers_the_current_year_when_empty(win):
-    assert [win.tabs.tabText(i) for i in range(win.tabs.count())] == ["Overview", "Income", "Expenses", "Invoicing", "Settings"]
+    assert [win.tabs.tabText(i) for i in range(win.tabs.count())] == ["Overview", "Income", "Expenses", "Assets", "Invoicing", "Settings"]
     assert [win.year_box.itemText(i) for i in range(win.year_box.count())] == [YEAR]
     assert win.overview.heading.text() == f"Overview {YEAR}" and win.overview.empty.isVisible()
 
@@ -253,16 +253,16 @@ def settings_values(win, **values):
 
 def test_saving_settings_writes_the_shared_file_and_the_browser_shows_them(win, client):
     go_tab(win, "Settings")
-    settings_values(win, name="Popescu Ion PFA", cui="ro 14399840", trade_register="f40/1234/2019", phone="0721 234 567",
+    settings_values(win, name="Popescu Ion PFA", cui="ro 35792469", trade_register="f40/1234/2019", phone="0721 234 567",
                     email="Ion@Example.RO", iban="ro49aaaa1b31007593840000", address="Str. Exemplu nr. 1, București",
                     caen_code="6210", secondary_caen="6920", salaried_now=True)
     win.settings.save_button.click()
     assert shown(win) == "Settings saved."
     saved = json.loads(SETTINGS_PATH.read_text())
-    assert saved["firm"]["cui"] == "RO14399840" and saved["firm"]["iban"] == "RO49 AAAA 1B31 0075 9384 0000"
+    assert saved["firm"]["cui"] == "RO35792469" and saved["firm"]["iban"] == "RO49 AAAA 1B31 0075 9384 0000"
     assert saved["years"][YEAR]["has_salary"] is True
-    assert "Popescu Ion PFA · CUI RO14399840 · CAEN 6210" in client.get("/").text
-    assert win.firm_line.text() == "Popescu Ion PFA · CUI RO14399840 · CAEN 6210"
+    assert "Popescu Ion PFA · CUI RO35792469 · CAEN 6210" in client.get("/").text
+    assert win.firm_line.text() == "Popescu Ion PFA · CUI RO35792469 · CAEN 6210"
     assert win.settings.register_note.text() == "Registered in 2019."
     assert set(win.settings.earlier_checks) == {str(y) for y in range(2019, int(YEAR))}
 

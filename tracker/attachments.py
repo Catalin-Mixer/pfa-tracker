@@ -8,7 +8,7 @@ from .config import ATTACHMENTS_DIR, ATTACHMENT_EXTENSIONS, MAX_ATTACHMENT_BYTES
 IMAGE_FORMATS = {"png": "PNG", "jpg": "JPEG", "jpeg": "JPEG", "gif": "GIF", "webp": "WEBP"}
 MAX_IMAGE_PIXELS = 40_000_000   # a photo or scan of a receipt is far smaller; bigger images are refused before decoding
 
-FOLDERS = {"invoices": "invoices", "expenses": "expenses"}
+FOLDERS = {"invoices": "invoices", "expenses": "expenses", "assets": "assets"}
 
 
 def folder(table: str) -> Path:
@@ -130,6 +130,27 @@ def remove(table: str, stored_name: str) -> None:
         p.unlink()
 
 
+def move(from_table: str, stored_name: str, to_table: str, row_id: int) -> str | None:
+    """Moves a proof to another table's folder (an expense moved to Assets), named <row id>_<name>; returns the
+    new stored name, or None when the file is not there."""
+    old = path(from_table, stored_name)
+    if old is None:
+        return None
+    folder(to_table).mkdir(parents=True, exist_ok=True)
+    new = f"{row_id}_{download_name(from_table, stored_name)}"
+    if (folder(to_table) / new).exists():
+        raise ValueError(f"a proof named {new} is already there")
+    old.rename(folder(to_table) / new)
+    return new
+
+
+def move_back(table: str, stored_name: str, to_table: str, original_name: str) -> None:
+    """Undoes move(): the proof goes back where it was, under its old name."""
+    moved = path(table, stored_name)
+    if moved is not None:
+        moved.rename(folder(to_table) / original_name)
+
+
 def rename_invoice_proof(stored_name: str, base_name: str) -> str:
     """Renames an invoice proof after its number or client changed; returns the new stored name."""
     old = path("invoices", stored_name)
@@ -151,8 +172,8 @@ def rename_invoice_proof(stored_name: str, base_name: str) -> str:
 
 
 def download_name(table: str, stored_name: str) -> str:
-    """Invoice proofs keep their <number>_<client> name; expense proofs drop the <row id>_ prefix."""
-    if table == "expenses" and "_" in stored_name:
+    """Invoice proofs keep their <number>_<client> name; expense and asset proofs drop the <row id>_ prefix."""
+    if table in ("expenses", "assets") and "_" in stored_name:
         return stored_name.split("_", 1)[1]
     return stored_name
 

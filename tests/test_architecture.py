@@ -8,7 +8,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent / "tracker"
 FRONT_ENDS = [ROOT / "web.py", *sorted((ROOT / "desktop").glob("*.py"))]
 CORE_ONLY = {"db", "invoices", "parsing", "rates", "taxes", "settings", "backup", "caen", "config", "profiles", "theme",
-             "invoicing"}
+             "invoicing", "assets", "deductible"}
 ALLOWED_CONFIG_NAMES = {"SETTINGS_PATH", "STATIC_DIR", "TEMPLATES_DIR"}   # where the web pages live
 
 
@@ -40,5 +40,6 @@ def test_the_services_module_covers_every_action():
                  "save_client", "delete_client", "save_product", "delete_product", "save_series", "delete_series",
                  "save_invoicing_settings", "invoice_totals", "generate_invoice", "issued_pdf",
                  "credit_note_view", "start_credit_note", "credit_all", "credit_note_totals", "generate_credit_note",
-                 "delete_warning"):
+                 "delete_warning", "add_asset", "update_asset", "asset_for_edit", "assets_view", "asset_classes",
+                 "move_expense_question", "move_expense_to_asset"):
         assert callable(getattr(services, name))

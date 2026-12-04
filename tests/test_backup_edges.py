@@ -49,8 +49,8 @@ def test_a_database_the_tracker_cannot_read_is_refused_before_anything_is_replac
 def test_two_restores_in_the_same_minute_keep_both_safety_copies(client):
     fill(client)
     original = snapshot()
-    first = bundle_with({"settings.json": json.dumps({"firm": {"name": "Firm A", "cui": "RO14399840"}, "years": {}})})
-    second = bundle_with({"settings.json": json.dumps({"firm": {"name": "Firm B", "cui": "RO14399840"}, "years": {}})})
+    first = bundle_with({"settings.json": json.dumps({"firm": {"name": "Firm A", "cui": "RO35792469"}, "years": {}})})
+    second = bundle_with({"settings.json": json.dumps({"firm": {"name": "Firm B", "cui": "RO35792469"}, "years": {}})})
     for bundle in (first, second):
         r = client.post("/restore", files={"file": ("b.zip", bundle, "application/zip")}, data={"confirm": "1"},
                         follow_redirects=False)

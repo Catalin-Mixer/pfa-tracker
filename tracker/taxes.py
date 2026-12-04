@@ -1,6 +1,7 @@
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 
-from . import caen, db, settings
+from . import assets, caen, db, settings
 from .config import CENT
 from .formatting import money, number
 
@@ -65,14 +66,38 @@ def _compute(year: str, income: Decimal, expenses: Decimal) -> dict:
 
 
 def year_summary(year: str, income: Decimal = ZERO, expenses: Decimal = ZERO,
-                 n_invoices: int = 0, n_expenses: int = 0) -> dict:
-    row = {"year": year, "income": income, "expenses": expenses, "n_invoices": n_invoices, "n_expenses": n_expenses}
+                 n_invoices: int = 0, n_expenses: int = 0, *, expenses_paid: Decimal | None = None,
+                 expenses_deductible: Decimal | None = None, depreciation: Decimal = ZERO,
+                 depreciation_full: Decimal = ZERO, n_assets: int = 0) -> dict:
+    """A year's totals and taxes.
+
+    expenses is everything deducted that year: the deductible part of the expenses plus the deductible
+    depreciation of fixed assets. Its parts are expenses_paid (what the expenses cost), expenses_deductible
+    (their deductible share), depreciation (deductible) and depreciation_full (before the shares).
+    Called with expenses alone, the expenses are taken as paid and deductible in full."""
+    paid = expenses if expenses_paid is None else expenses_paid
+    row = {"year": year, "income": income, "expenses": expenses, "n_invoices": n_invoices, "n_expenses": n_expenses,
+           "expenses_paid": paid, "expenses_deductible": paid if expenses_deductible is None else expenses_deductible,
+           "depreciation": depreciation, "depreciation_full": depreciation_full, "n_assets": n_assets}
     row.update(compute(year, income, expenses))
     return row
 
 
 def all_years() -> list[dict]:
+    """The totals and taxes of every year with invoices or expenses, or in which a fixed asset was bought or
+    depreciated, up to this year (later years of depreciation are not shown yet), newest first."""
     income, n_inv = db.totals_by_year("invoices")
-    expenses, n_exp = db.totals_by_year("expenses")
-    return [year_summary(y, income.get(y, ZERO), expenses.get(y, ZERO), n_inv.get(y, 0), n_exp.get(y, 0))
-            for y in sorted(set(income) | set(expenses), reverse=True)]
+    paid, deductible, n_exp = db.expense_totals_by_year()
+    rows = db.list_assets()
+    depreciation, depreciation_full, n_assets = assets.by_year(rows)
+    this_year = date.today().year
+    bought = {r["date"][:4] for r in rows}
+    years = set(income) | set(paid) | {y for y in set(depreciation) | bought if y.isdigit() and int(y) <= this_year}
+    out = []
+    for y in sorted(years, reverse=True):
+        dep = depreciation.get(y, ZERO)
+        out.append(year_summary(y, income.get(y, ZERO), deductible.get(y, ZERO) + dep, n_inv.get(y, 0),
+                                n_exp.get(y, 0), expenses_paid=paid.get(y, ZERO),
+                                expenses_deductible=deductible.get(y, ZERO), depreciation=dep,
+                                depreciation_full=depreciation_full.get(y, ZERO), n_assets=n_assets.get(y, 0)))
+    return out

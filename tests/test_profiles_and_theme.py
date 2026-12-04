@@ -75,7 +75,7 @@ def test_single_file_mode_has_no_profiles(tmp_path):
 # Managing profiles
 
 def test_a_new_profile_has_an_empty_firm_and_copies_the_tax_values_without_salaried_marks(web):
-    web.post("/settings", data={"name": "Firm A", "cui": "RO14399840", "salaried_now": "1"})
+    web.post("/settings", data={"name": "Firm A", "cui": "RO35792469", "salaried_now": "1"})
     a = json.loads(config.SETTINGS_PATH.read_text())
     r = web.post("/profiles/new", data={"name": "Second firm"}, follow_redirects=False)
     assert r.headers["location"] == "/settings" and web.cookies.get("pfa_profile") == "p2"
@@ -114,9 +114,9 @@ def test_each_profile_sees_only_its_own_entries_settings_and_proofs(web):
 
 
 def test_one_firm_belongs_to_one_profile(web):
-    web.post("/settings", data={"name": "Firm A", "cui": "RO14399840"})
+    web.post("/settings", data={"name": "Firm A", "cui": "RO35792469"})
     web.post("/profiles/new", data={"name": "B"})
-    for cui in ("RO14399840", "14399840", "ro 14399840"):
+    for cui in ("RO35792469", "35792469", "ro 35792469"):
         r = web.post("/settings", data={"name": "Firm B", "cui": cui})
         assert "already belongs to the profile My PFA" in r.text
     assert web.post("/settings", data={"name": "Firm A again"}, follow_redirects=False).status_code == 303

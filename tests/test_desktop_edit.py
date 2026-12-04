@@ -70,7 +70,7 @@ THIS_YEAR_DAY = weekday(f"{YEAR}-01-05")
 
 
 def go_tab(win, name):
-    win.tabs.setCurrentIndex(["Overview", "Income", "Expenses", "Invoicing", "Settings"].index(name))
+    win.tabs.setCurrentIndex(["Overview", "Income", "Expenses", "Assets", "Invoicing", "Settings"].index(name))
     QtWidgets.QApplication.processEvents()
 
 

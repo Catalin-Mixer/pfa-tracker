@@ -20,6 +20,7 @@ templates.env.filters.update(money=formatting.money, num=formatting.number, pct=
 templates.env.globals["download_name"] = attachments.download_name
 templates.env.globals["generated_note"] = services.GENERATED_NOTE
 templates.env.globals["credit_note_edit_note"] = services.CREDIT_NOTE_EDIT_NOTE
+templates.env.globals["no_presets"] = services.NO_PRESETS
 
 # The selected year and one-off messages travel in cookies, never in the address, so the
 # address of every page is fixed ("/", "/income", "/expenses", "/settings") and cannot be
@@ -27,19 +28,24 @@ templates.env.globals["credit_note_edit_note"] = services.CREDIT_NOTE_EDIT_NOTE
 YEAR_COOKIE = "pfa_year"
 PROFILE_COOKIE = "pfa_profile"
 FLASH_COOKIE = "pfa_flash"
-PAGES = {"overview": "/", "income": "/income", "expenses": "/expenses", "settings": "/settings",
+PAGES = {"overview": "/", "income": "/income", "expenses": "/expenses", "assets": "/assets", "settings": "/settings",
          "invoicing": "/invoicing", "invoicing_issued": "/invoicing/issued", "invoicing_clients": "/invoicing/clients",
          "invoicing_products": "/invoicing/products", "invoicing_series": "/invoicing/series"}
 ISSUED_COOKIE = "pfa_issued"        # the invoice just issued, shown once on the New invoice page
 
 
-def go(page: str, message: str | None = None, error: str | None = None, year: str | None = None) -> RedirectResponse:
-    """Redirects to a page, optionally selecting a year and leaving a message for it."""
+MOVE_LINK = re.compile(r"/expenses/[1-9][0-9]{0,18}/move")     # the only link a hint can carry
+
+
+def go(page: str, message: str | None = None, error: str | None = None, year: str | None = None,
+       note: str | None = None, note_link: str | None = None) -> RedirectResponse:
+    """Redirects to a page, optionally selecting a year and leaving a message for it, and a hint (note) that
+    does not stop anything, with a link (Move to assets) if there is one."""
     response = RedirectResponse(PAGES.get(page, "/"), status_code=303)
     if year:
         response.set_cookie(YEAR_COOKIE, year, httponly=True, samesite="strict")
-    if message or error:
-        flash = quote(json.dumps({"message": message, "error": error}))
+    if message or error or note:
+        flash = quote(json.dumps({"message": message, "error": error, "note": note, "note_link": note_link}))
         response.set_cookie(FLASH_COOKIE, flash, httponly=True, samesite="strict")
     return response
 
@@ -74,6 +80,9 @@ def render(request: Request, template: str, page: str, **ctx) -> HTMLResponse:
         flash = flash if isinstance(flash, dict) else {}
     ctx["message"] = ctx.get("message") or (flash.get("message") if isinstance(flash.get("message"), str) else None)
     ctx["error"] = ctx.get("error") or (flash.get("error") if isinstance(flash.get("error"), str) else None)
+    ctx["note"] = ctx.get("note") or (flash.get("note") if isinstance(flash.get("note"), str) else None)
+    link = flash.get("note_link")
+    ctx["note_link"] = ctx.get("note_link") or (link if isinstance(link, str) and MOVE_LINK.fullmatch(link) else None)
     look = services.theme_view("web")
     response = templates.TemplateResponse(request, template, {
         "page": page, "firm": services.firm(), "today": services.today().isoformat(),
@@ -192,9 +201,19 @@ def income_attachment(invoice_id: int = row_id()):
 
 # Expenses
 
+EXPENSE_FORM = ("date", "description", "category", "amount", "currency", "deductible_share")
+
+
 def expenses_page(request: Request, **ctx) -> HTMLResponse:
     ctx.setdefault("form", {})
     return year_page(request, "expenses.html", "expenses", currencies=services.currencies(), **ctx)
+
+
+def after_expense(outcome: services.Outcome) -> RedirectResponse:
+    """Back to Expenses with the message, and the hint when the expense is above the fixed-asset threshold."""
+    hint = outcome.extra.get("asset_hint")
+    link = f"/expenses/{outcome.extra['id']}/move" if hint and outcome.extra.get("id") else None
+    return go("expenses", message=outcome.message, year=outcome.year, note=hint, note_link=link)
 
 
 @app.get("/expenses", response_class=HTMLResponse)
@@ -203,14 +222,13 @@ def expenses(request: Request):
 
 
 @app.post("/expenses", response_class=HTMLResponse)
-async def expenses_add(request: Request, date_: str = Form("", alias="date"), description: str = Form(""),
-                       category: str = Form(""), amount: str = Form(""), currency: str = Form("RON"),
-                       attachment: UploadFile | None = File(None)):
-    fields = {"date": date_, "description": description, "category": category, "amount": amount, "currency": currency}
+async def expenses_add(request: Request, attachment: UploadFile | None = File(None)):
+    fields = text_fields(await request.form(), EXPENSE_FORM)
+    fields["currency"] = fields["currency"] or "RON"
     outcome = services.add_expense(fields, await read_upload(attachment))
     if not outcome.ok:
         return expenses_page(request, error=outcome.error, form=outcome.form)
-    return go_after("expenses", outcome)
+    return after_expense(outcome)
 
 
 @app.get("/expenses/{expense_id}/edit", response_class=HTMLResponse)
@@ -222,19 +240,19 @@ def expenses_edit_form(request: Request, expense_id: int = row_id()):
 
 
 @app.post("/expenses/{expense_id}/edit", response_class=HTMLResponse)
-async def expenses_edit(request: Request, expense_id: int = row_id(), date_: str = Form("", alias="date"),
-                        description: str = Form(""), category: str = Form(""), amount: str = Form(""),
-                        currency: str = Form("RON"), remove_proof: str = Form(""),
-                        attachment: UploadFile | None = File(None)):
-    fields = {"date": date_, "description": description, "category": category, "amount": amount, "currency": currency}
-    outcome = services.update_expense(expense_id, fields, await read_upload(attachment), remove_proof == "1")
+async def expenses_edit(request: Request, expense_id: int = row_id(), attachment: UploadFile | None = File(None)):
+    form = await request.form()
+    fields = text_fields(form, EXPENSE_FORM)
+    fields["currency"] = fields["currency"] or "RON"
+    remove_proof = form.get("remove_proof") == "1"
+    outcome = services.update_expense(expense_id, fields, await read_upload(attachment), remove_proof)
     if not outcome.ok:
         editing = services.expense_for_edit(expense_id)
         if editing is None:
             return go("expenses", error=outcome.error)
         return expenses_page(request, error=outcome.error, form={**editing, **fields}, editing=editing,
                              force_year=db_year("expenses", expense_id))
-    return go_after("expenses", outcome)
+    return after_expense(outcome)
 
 
 @app.post("/expenses/{expense_id}/delete")
@@ -245,6 +263,107 @@ def expenses_delete(expense_id: int = row_id()):
 @app.get("/expenses/{expense_id}/attachment")
 def expenses_attachment(expense_id: int = row_id()):
     return serve_proof("expenses", expense_id)
+
+
+# Move an expense to Assets: the form, then the question, and only then the move
+
+MOVE_FORM = ("description", "asset_class", "in_use_date", "useful_life_years", "deductible_share")
+
+
+def move_page(request: Request, view: dict, form: dict | None = None, **ctx) -> HTMLResponse:
+    return render(request, "expense_move.html", "expenses", move=view, form=form or view["form"], **ctx)
+
+
+@app.get("/expenses/{expense_id}/move", response_class=HTMLResponse)
+def expense_move_form(request: Request, expense_id: int = row_id()):
+    view = services.move_view(expense_id)
+    if view is None:
+        return go("expenses", error="That expense does not exist (any more).")
+    return move_page(request, view)
+
+
+@app.post("/expenses/{expense_id}/move", response_class=HTMLResponse)
+async def expense_move(request: Request, expense_id: int = row_id()):
+    """action=ask (the form's button) shows what the move would do and changes nothing; action=confirm (the
+    question's button) moves the expense."""
+    form = await request.form()
+    fields = text_fields(form, MOVE_FORM)
+    view = services.move_view(expense_id)
+    if view is None:
+        return go("expenses", error="That expense does not exist (any more).")
+    if form.get("action") == "confirm":
+        outcome = services.move_expense_to_asset(expense_id, fields, confirmed=form.get("confirmed") == "1")
+        if outcome.ok:
+            return go("assets", message=outcome.message, year=outcome.year)
+        if services.move_view(expense_id) is None:
+            return go("expenses", error=outcome.error)
+        return move_page(request, view, fields, error=outcome.error)
+    outcome = services.move_expense_question(expense_id, fields)
+    if not outcome.ok:
+        return move_page(request, view, fields, error=outcome.error)
+    return move_page(request, view, fields, question=outcome.extra["question"])
+
+
+# Assets
+
+ASSET_FORM = ("description", "asset_class", "date", "in_use_date", "amount", "currency", "useful_life_years",
+              "deductible_share")
+
+
+def assets_page(request: Request, force_year: str | None = None, editing: dict | None = None, **ctx) -> HTMLResponse:
+    wanted = force_year if force_year in services.available_years() else request.cookies.get(YEAR_COOKIE)
+    view = services.assets_view(wanted)
+    if editing:
+        view["classes"] = services.asset_classes(editing["date"][:4])
+    form = ctx.pop("form", None) or {"date": "", "in_use_date": "", "currency": "RON"}
+    return render(request, "assets.html", "assets", **view, editing=editing, form=form,
+                  currencies=services.currencies(), **ctx)
+
+
+@app.get("/assets", response_class=HTMLResponse)
+def assets(request: Request):
+    return assets_page(request)
+
+
+@app.post("/assets", response_class=HTMLResponse)
+async def assets_add(request: Request, attachment: UploadFile | None = File(None)):
+    fields = text_fields(await request.form(), ASSET_FORM)
+    outcome = services.add_asset(fields, await read_upload(attachment))
+    if not outcome.ok:
+        return assets_page(request, error=outcome.error, form=outcome.form)
+    return go_after("assets", outcome)
+
+
+@app.get("/assets/{asset_id}/edit", response_class=HTMLResponse)
+def assets_edit_form(request: Request, asset_id: int = row_id()):
+    editing = services.asset_for_edit(asset_id)
+    if editing is None:
+        return go("assets", error="That asset does not exist (any more).")
+    return assets_page(request, form=editing, editing=editing, force_year=db_year("assets", asset_id))
+
+
+@app.post("/assets/{asset_id}/edit", response_class=HTMLResponse)
+async def assets_edit(request: Request, asset_id: int = row_id(), attachment: UploadFile | None = File(None)):
+    form = await request.form()
+    fields = text_fields(form, ASSET_FORM)
+    outcome = services.update_asset(asset_id, fields, await read_upload(attachment), form.get("remove_proof") == "1")
+    if not outcome.ok:
+        editing = services.asset_for_edit(asset_id)
+        if editing is None:
+            return go("assets", error=outcome.error)
+        return assets_page(request, error=outcome.error, form={**editing, **fields}, editing=editing,
+                           force_year=db_year("assets", asset_id))
+    return go_after("assets", outcome)
+
+
+@app.post("/assets/{asset_id}/delete")
+def assets_delete(asset_id: int = row_id()):
+    return go_after("assets", services.delete("assets", asset_id))
+
+
+@app.get("/assets/{asset_id}/attachment")
+def assets_attachment(asset_id: int = row_id()):
+    return serve_proof("assets", asset_id)
 
 
 # Settings

@@ -29,7 +29,7 @@ YEAR_VALUES = {"minimum_wage": 4000, "cas_rate": 0.25, "cas_low_wages": 12, "cas
                "cass_rate": 0.10, "cass_floor_wages": 6, "cass_ceiling_wages": 60, "income_tax_rate": 0.10,
                "has_salary": False, "checked": True, "note": ""}
 DEFAULT_SETTINGS = {
-    "firm": {"name": "Test PFA", "cui": "RO14399840", "caen_code": "6210", "caen_revision": "3"},
+    "firm": {"name": "Test PFA", "cui": "RO35792469", "caen_code": "6210", "caen_revision": "3"},
     "years": {LAST_YEAR: dict(YEAR_VALUES), YEAR: dict(YEAR_VALUES, cass_ceiling_wages=72)},
 }
 

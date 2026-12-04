@@ -177,7 +177,7 @@ class ClientsEditor(ListEditor):
         for code, name in view["countries"].items():
             country.addItem(f"{name} ({code})", code)
         inputs = [("name", "Name", QLineEdit(placeholderText="e.g. Nordwind Software SRL")),
-                  ("tax_id", "CUI / tax ID", QLineEdit(placeholderText="RO14399840, or the VAT number abroad")),
+                  ("tax_id", "CUI / tax ID", QLineEdit(placeholderText="RO35792469, or the VAT number abroad")),
                   ("reg_number", "Trade register no.", QLineEdit(placeholderText="J40/1234/2020 (optional)")),
                   ("address", "Address", QLineEdit(placeholderText="Str. Exemplu nr. 1")),
                   ("city", "City", QLineEdit(placeholderText="București")),

@@ -24,7 +24,7 @@ def firm(settings_path):
 
 
 def client_fields(**over):
-    return {"name": "Carpathia SRL", "tax_id": "RO14399840", "reg_number": "J40/1234/2020",
+    return {"name": "Carpathia SRL", "tax_id": "RO35792469", "reg_number": "J40/1234/2020",
             "address": "Bd. Unirii 10", "city": "București", "country": "RO", "email": "Facturi@Carpathia.ro",
             "phone": "0721 234 567", **over}
 
@@ -77,12 +77,12 @@ def test_a_client_needs_name_tax_id_address_city_and_email():
 def test_client_values_are_cleaned():
     add_client()
     c = invoicing.list_clients()[0]
-    assert (c["tax_id"], c["email"], c["phone"], c["reg_number"]) == ("RO14399840", "facturi@carpathia.ro",
+    assert (c["tax_id"], c["email"], c["phone"], c["reg_number"]) == ("RO35792469", "facturi@carpathia.ro",
                                                                       "+40721234567", "J40/1234/2020")
 
 
 @pytest.mark.parametrize("tax_id, ok", [
-    ("14399840", True), ("RO 143 998 40", True), ("ro14399840", True), ("14399841", False), ("1", False),
+    ("35792469", True), ("RO 357 924 69", True), ("ro35792469", True), ("35792460", False), ("1", False),
     ("RO1800101221144", False),          # a CNP never has the RO prefix
     ("1800101221144", True), ("1800101221145", False), ("ABC", False), ("", False)])
 def test_romanian_tax_ids_are_checked(tax_id, ok):
@@ -98,11 +98,11 @@ def test_foreign_tax_ids_are_checked(country, tax_id, ok):
 
 
 def test_the_same_firm_cannot_be_added_twice_even_written_differently():
-    add_client(tax_id="RO14399840")
-    out = services.save_client(client_fields(name="Other", tax_id="14399840"))
+    add_client(tax_id="RO35792469")
+    out = services.save_client(client_fields(name="Other", tax_id="35792469"))
     assert not out.ok and "already has the tax number" in out.error
     assert services.save_client(client_fields(name="Same tax no., other country", country="DE",
-                                              tax_id="DE14399840")).ok
+                                              tax_id="DE35792469")).ok
 
 
 def test_absurd_client_names():
@@ -213,7 +213,7 @@ def test_issuing_numbers_the_invoice_adds_it_to_income_and_stores_the_pdf(firm):
     assert row["attachment"] == "PFA-0001_Carpathia_SRL.pdf"
     stored = (ATTACHMENTS_DIR / "invoices" / row["attachment"]).read_bytes()
     text = pdf_text(stored)
-    for words in ("FACTURĂ", "PFA", "0001", "Carpathia SRL", "RO14399840", "Test PFA", "Științei", "1.500,00",
+    for words in ("FACTURĂ", "PFA", "0001", "Carpathia SRL", "RO35792469", "Test PFA", "Științei", "1.500,00",
                   "Neplătitor de TVA", "Programare", "Dezvoltare software"):
         assert words in text, words
     assert services.invoice_for_edit(row["id"])["generated"] is True

@@ -15,7 +15,7 @@ from conftest import LAST_YEAR, TODAY, YEAR  # noqa: E402
 from tracker import config, services  # noqa: E402
 from tracker.config import SETTINGS_PATH  # noqa: E402
 
-TABS = ["Overview", "Income", "Expenses", "Invoicing", "Settings"]
+TABS = ["Overview", "Income", "Expenses", "Assets", "Invoicing", "Settings"]
 
 
 class ScriptedDialogs:
@@ -116,7 +116,7 @@ def firm_with_address(address="Str. Științei 1, Iași"):
     SETTINGS_PATH.write_text(json.dumps(data), encoding="utf-8")
 
 
-CLIENT = {"name": "Ωmega Ștefănescu SRL", "tax_id": "RO14399840", "reg_number": "", "address": "Bd. Unirii 10",
+CLIENT = {"name": "Ωmega Ștefănescu SRL", "tax_id": "RO35792469", "reg_number": "", "address": "Bd. Unirii 10",
           "city": "București", "country": "RO", "email": "facturi@tara.ro", "phone": ""}
 
 
@@ -210,7 +210,7 @@ def test_a_client_is_added_changed_and_deleted_from_the_app(win):
     settle()
     assert "Client Ωmega Ștefănescu SRL added" in shown(win)
     rows = table_text(ed.table)
-    assert rows[0][:5] == ["Ωmega Ștefănescu SRL", "RO14399840", "J40/1234/2020", "Bd. Unirii 10, București", "Romania"]
+    assert rows[0][:5] == ["Ωmega Ștefănescu SRL", "RO35792469", "J40/1234/2020", "Bd. Unirii 10, București", "Romania"]
     assert ed.fields["name"].text() == ""                          # the form is empty again
     # it is offered on a new invoice at once
     assert any("Ωmega Ștefănescu SRL" in win.invoicing.client_box.itemText(i) for i in range(win.invoicing.client_box.count()))
